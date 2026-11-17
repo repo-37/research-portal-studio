@@ -169,7 +169,10 @@ def clean_markdown_and_convert(md_text, link_map=None):
         if len(parts) >= 3:
             md_text = parts[2]
 
-    # Convert GitHub alert blocks (> [!NOTE], etc.)
+    # Convert GitHub alert blocks (> [!NOTE], etc.). The whole quoted block becomes
+    # a CLOSED callout div: an unclosed raw <div> makes python-markdown treat every
+    # following block as raw HTML, which is how a document after its first alert
+    # lost all headings, tables and images in the compiled page.
     alert_types = {
         'NOTE': ('callout-info', 'NOTE'),
         'TIP': ('callout-subtle', 'TIP'),
@@ -177,12 +180,24 @@ def clean_markdown_and_convert(md_text, link_map=None):
         'WARNING': ('callout-warn', 'WARNING'),
         'CAUTION': ('callout-error', 'CAUTION')
     }
-    for alert_kw, (callout_cls, label) in alert_types.items():
-        pattern = re.compile(rf'^>\s*\[!{alert_kw}\]\s*(.*)$', re.MULTILINE | re.IGNORECASE)
-        def replace_alert(m):
-            first_line = m.group(1).strip()
-            return f'<div class="callout {callout_cls}"><strong>{label}:</strong> {first_line}'
-        md_text = pattern.sub(replace_alert, md_text)
+    alert_block = re.compile(r'^>\s*\[!\w+\][^\n]*\n(?:>[^\n]*\n?)*', re.MULTILINE)
+
+    def replace_alert(m):
+        lines = m.group(0).strip().splitlines()
+        first = re.match(r'^>\s*\[!(\w+)\]\s*(.*)$', lines[0], re.IGNORECASE)
+        if not first:
+            return m.group(0)
+        callout_cls, label = alert_types[first.group(1).upper()]
+        body = '\n'.join(re.sub(r'^>\s?', '', l) for l in lines[1:]).strip()
+        body_html = ''
+        if body:
+            body_html = markdown.markdown(body).strip()
+            if body_html.startswith('<p>') and body_html.endswith('</p>'):
+                body_html = body_html[3:-4]
+        return (f'<div class="callout {callout_cls}">'
+                f'<strong>{label}:</strong> {first.group(2).strip()} {body_html}\n</div>')
+
+    md_text = alert_block.sub(replace_alert, md_text)
 
     # Convert Markdown to HTML
     html_raw = markdown.markdown(
