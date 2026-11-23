@@ -641,11 +641,13 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 			return 0, err
 		}
 	}
-	// Always emit default style.css if source does not override it
-	if err := copyAsset(filepath.Join(opts.Source, "style.css"), filepath.Join(opts.Output, "style.css")); err != nil {
-		return 0, err
-	}
-	if _, err := os.Stat(filepath.Join(opts.Output, "style.css")); os.IsNotExist(err) {
+	// Write embedded Monograph style.css, unless source explicitly has its own style.css
+	sourceStyle := filepath.Join(opts.Source, "style.css")
+	if _, err := os.Stat(sourceStyle); err == nil {
+		if err := copyAsset(sourceStyle, filepath.Join(opts.Output, "style.css")); err != nil {
+			return 0, err
+		}
+	} else {
 		if err := os.WriteFile(filepath.Join(opts.Output, "style.css"), []byte(defaultStyleCSS), 0644); err != nil {
 			return 0, fmt.Errorf("write default style.css: %w", err)
 		}
