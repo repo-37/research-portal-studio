@@ -1,0 +1,18 @@
+<div class="shell shell-3-zone">
+{{?tokens}}  <style>:root { {{tokens}} }</style>
+{{/tokens}}  <aside class="zone zone-sidebar" aria-label="Study navigation">
+{{sidebar}}
+  </aside>
+  <main class="zone zone-content">
+    <header class="zone-content-header">
+      {{?kicker}}<p class="zone-kicker">{{kicker}}</p>
+      {{/kicker}}<h1 class="zone-title">{{title}}</h1>
+    </header>
+    <article class="study-body">
+{{content}}
+    </article>
+  </main>
+  {{?inspector}}<aside class="zone zone-inspector" aria-label="Study inspector">
+{{inspector}}
+  </aside>
+  {{/inspector}}</div>
