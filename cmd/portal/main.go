@@ -8,6 +8,7 @@
 package main
 
 import (
+	_ "embed"
 	"bufio"
 	"context"
 	"encoding/json"
@@ -608,9 +609,18 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 	if err := os.WriteFile(filepath.Join(opts.Output, "theme.css"), []byte(themeCSS), 0o644); err != nil {
 		return 0, fmt.Errorf("write theme.css: %w", err)
 	}
-	for _, asset := range []string{"app.js", "style.css"} {
+	for _, asset := range []string{"app.js"} {
 		if err := copyAsset(filepath.Join(opts.Source, asset), filepath.Join(opts.Output, asset)); err != nil {
 			return 0, err
+		}
+	}
+	// Always emit default style.css if source does not override it
+	if err := copyAsset(filepath.Join(opts.Source, "style.css"), filepath.Join(opts.Output, "style.css")); err != nil {
+		return 0, err
+	}
+	if _, err := os.Stat(filepath.Join(opts.Output, "style.css")); os.IsNotExist(err) {
+		if err := os.WriteFile(filepath.Join(opts.Output, "style.css"), []byte(defaultStyleCSS), 0644); err != nil {
+			return 0, fmt.Errorf("write default style.css: %w", err)
 		}
 	}
 	return len(docs), nil
@@ -774,42 +784,132 @@ func buildNav(docs []doc, active string) string {
 	var b strings.Builder
 	b.WriteString(`<ul class="nav-list">`)
 	for _, page := range docs {
-		class := ""
+		activeAttr := ""
+		class := "flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded text-label-lg font-body transition-colors text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
 		if active == page.Target {
-			class = ` class="is-active"`
+			activeAttr = ` class="is-active"`
+			class = "is-active flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded text-label-lg font-body transition-colors bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-[3px] border-l-light-primary dark:border-l-dark-primary"
 		}
-		fmt.Fprintf(&b, `<li><a href="%s"%s>%s</a></li>`, page.Target, class, template.HTMLEscapeString(page.Title))
+		if activeAttr != "" {
+			fmt.Fprintf(&b, `<li><a href="%s"%s data-nav-class="%s">%s</a></li>`,
+				page.Target, activeAttr, class, template.HTMLEscapeString(page.Title))
+		} else {
+			fmt.Fprintf(&b, `<li><a href="%s" class="%s">%s</a></li>`,
+				page.Target, class, template.HTMLEscapeString(page.Title))
+		}
 	}
 	b.WriteString(`</ul>`)
 	return b.String()
 }
 
 const shellTemplate = `<!doctype html>
-<html lang="en" data-density="{{.Density}}">
+<html lang="en" class="light" data-density="{{.Density}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - {{.SiteTitle}}</title>
+<link rel="stylesheet" href="style.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;500;600;700&family=Cousine:wght@400;700&family=Tinos:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
 <style>
 {{.ThemeCSS}}
-{{.BaseCSS}}
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
 </style>
 </head>
-<body>
-<div class="portal-shell">
-<aside class="portal-sidebar">
-<span class="brand-tag">{{.BrandTag}}</span>
-<nav class="portal-nav">
-{{.Nav}}
-</nav>
-<footer class="sidebar-footer"><span class="status-dot"></span>{{.SiteTitle}}</footer>
-</aside>
-<main class="portal-main">
-<article class="study-card">
-{{.Body}}
-</article>
-</main>
-</div>
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary selection:text-light-on-primary dark:selection:bg-dark-primary dark:selection:text-dark-on-primary min-h-screen flex flex-col">
+
+  <!-- TOP BAR (40px) -->
+  <header class="sticky top-0 z-30 h-10 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface px-gutter-md flex items-center justify-between gap-gutter-md shrink-0">
+    <div class="flex items-center gap-gutter-md min-w-0">
+      <button id="sidebar-toggle" type="button" aria-label="Toggle navigation rail" class="inline-flex items-center justify-center w-7 h-7 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors shrink-0">
+        <span class="material-symbols-outlined text-[16px]">dock_to_right</span>
+      </button>
+
+      <nav aria-label="Breadcrumb" class="min-w-0 truncate">
+        <ol class="flex items-center gap-gutter-sm text-label-lg font-body">
+          <li class="hidden sm:flex items-center gap-gutter-sm">
+            <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant">{{.SiteTitle}}</span>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">/</span>
+          </li>
+          <li aria-current="page" class="truncate font-semibold text-light-on-surface dark:text-dark-on-surface">
+            {{.Title}}
+          </li>
+        </ol>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-gutter-sm shrink-0">
+      <button id="theme-toggle" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-7 h-7 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors">
+        <span class="material-symbols-outlined text-[16px]">dark_mode</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 2-ZONE BODY SHELL -->
+  <div class="flex-1 flex items-stretch">
+
+    <!-- LEFT RAIL (216px, collapsible) -->
+    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[216px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-lg">
+      <section>
+        <h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">
+          Studies & Notes
+        </h2>
+        {{.Nav}}
+      </section>
+      <footer class="mt-auto pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline flex items-center gap-gutter-xs">
+        <span class="inline-block w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span>
+        <span>{{.BrandTag}}</span>
+      </footer>
+    </aside>
+
+    <!-- MAIN READING STAGE -->
+    <main class="flex-1 min-w-0 px-gutter-xl py-gutter-lg overflow-y-auto">
+      <div class="max-w-[1200px] mx-auto flex flex-col gap-6">
+        <header class="w-full flex flex-col gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline uppercase tracking-wider">Research Study</span>
+          </div>
+          <h1 class="font-headline text-display-lg text-light-on-surface dark:text-dark-on-surface">
+            {{.Title}}
+          </h1>
+        </header>
+
+        <article class="markdown-body w-full max-w-[78ch] flex flex-col gap-gutter-sm text-light-on-surface dark:text-dark-on-surface">
+          {{.Body}}
+        </article>
+      </div>
+    </main>
+
+  </div>
+
+  <script>
+    const themeBtn = document.getElementById("theme-toggle");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        document.documentElement.classList.toggle("dark");
+      });
+    }
+    const railBtn = document.getElementById("sidebar-toggle");
+    const rail = document.getElementById("left-rail");
+    if (railBtn && rail) {
+      railBtn.addEventListener("click", () => {
+        rail.classList.toggle("hidden");
+        rail.classList.toggle("lg:flex");
+      });
+    }
+  </script>
 </body>
 </html>
 `
@@ -1462,3 +1562,6 @@ func probeWritable(dir string) error {
 	file.Close()
 	return os.Remove(name)
 }
+
+//go:embed style.css
+var defaultStyleCSS string
