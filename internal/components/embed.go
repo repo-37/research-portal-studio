@@ -1,0 +1,266 @@
+// Package components is the embedded Monograph component vault.
+//
+// The vault is a directory of HTML fragments compiled into the binary with
+// //go:embed, plus the theme document that carries the density and layout
+// tokens the fragments read. Render is the whole interface: a component name
+// and its props go in, one HTML fragment comes out. Callers never see the
+// embedded filesystem, the catalog, or the interpolation syntax. See
+// docs/dev/ARCHITECTURE.md section 2 stage 4 and section 4.
+//
+// Template syntax, deliberately minimal:
+//
+//	{{name}}            substituted with the prop, HTML-escaped unless the
+//	                    param is declared Markup
+//	{{?name}}...{{/name}}  the block survives only when the prop is non-empty,
+//	                    which is how optional zones and captions disappear
+//
+// Unknown props are ignored so a caller can pass a superset of arguments.
+// Unknown placeholders are a template defect and surface as an error.
+package components
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"html"
+	"sort"
+	"strings"
+)
+
+// vault is the component vault. Every name listed is part of the binary at
+// link time, so a missing file is a build failure rather than a runtime one.
+//
+//go:embed theme.json thesis_card.html metric_delta.html shell_3_zone.html
+var vault embed.FS
+
+// ThemeFile is the vault member holding the theme document.
+const ThemeFile = "theme.json"
+
+// Param documents one component prop.
+type Param struct {
+	// Name is the placeholder name, without braces. Underscore spelling,
+	// because a template is not a CSS class.
+	Name string
+	// Required params must be non-empty or Render fails.
+	Required bool
+	// Markup params carry HTML and pass through unescaped. Everything else
+	// is escaped, so a study title containing "<" cannot break the page.
+	Markup bool
+	// Values, when set, is the closed set the prop must belong to.
+	Values []string
+	// Description is what docs and MCP tool schemas print.
+	Description string
+}
+
+// Component is one vault entry: a name, the fragment it renders, and the
+// props that fragment consumes.
+type Component struct {
+	// Name is the lookup key in hyphen spelling.
+	Name string
+	// File is the vault member, underscore spelling.
+	File string
+	// Summary is one line describing the fragment.
+	Summary string
+	// Params lists every placeholder the fragment uses, in reading order.
+	Params []Param
+}
+
+// catalog is the vault index. Adding a fragment means adding its //go:embed
+// name above and one entry here.
+var catalog = []Component{
+	{
+		Name:    "thesis-card",
+		File:    "thesis_card.html",
+		Summary: "Opens a study with its one-sentence claim and the evidence that carries it.",
+		Params: []Param{
+			{Name: "title", Required: true, Description: "Study title."},
+			{Name: "thesis", Required: true, Description: "The single claim the study defends."},
+			{Name: "evidence", Required: true, Description: "The measurement or source that carries the claim."},
+			{Name: "source", Description: "Optional citation line."},
+		},
+	},
+	{
+		Name:    "metric-delta",
+		File:    "metric_delta.html",
+		Summary: "One measured quantity with its change and direction.",
+		Params: []Param{
+			{Name: "label", Required: true, Description: "What is being measured."},
+			{Name: "value", Required: true, Description: "The measured value, unit included."},
+			{Name: "delta", Required: true, Description: "The change against the reference run."},
+			{Name: "direction", Required: true, Values: []string{"up", "down", "flat"}, Description: "Direction of the change."},
+			{Name: "context", Description: "Optional reference run, baseline, or caveat."},
+		},
+	},
+	{
+		Name:    "shell-3-zone",
+		File:    "shell_3_zone.html",
+		Summary: "Three-zone reader shell: navigation, the study body, and the inspector.",
+		Params: []Param{
+			{Name: "title", Required: true, Description: "Study title rendered as the page heading."},
+			{Name: "content", Required: true, Markup: true, Description: "Compiled study body."},
+			{Name: "sidebar", Required: true, Markup: true, Description: "Navigation markup for the left zone."},
+			{Name: "inspector", Markup: true, Description: "Optional right zone: outline, sources, metadata."},
+			{Name: "kicker", Description: "Optional eyebrow above the title, e.g. the study series."},
+			{Name: "tokens", Markup: true, Description: "Optional :root custom property block synthesized from the theme."},
+		},
+	},
+}
+
+// List returns the vault index in name order.
+func List() []Component {
+	out := make([]Component, len(catalog))
+	copy(out, catalog)
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	for i := range out {
+		out[i].Params = append([]Param(nil), out[i].Params...)
+	}
+	return out
+}
+
+// Spec looks a component up by name, accepting the underscore spelling an MCP
+// tool name produces (render_thesis_card).
+func Spec(name string) (Component, bool) {
+	name = normalizeName(name)
+	for _, component := range catalog {
+		if component.Name == name {
+			component.Params = append([]Param(nil), component.Params...)
+			return component, true
+		}
+	}
+	return Component{}, false
+}
+
+// Render interpolates props into a component fragment.
+//
+// A prop is looked up under its underscore name first, then its hyphen
+// spelling, so both thesis-card callers and tool arguments resolve. Required
+// props must be non-empty, enumerated props must belong to their set, and a
+// template placeholder the catalog does not declare is an error rather than
+// silent empty output.
+func Render(name string, props map[string]string) (string, error) {
+	component, ok := Spec(name)
+	if !ok {
+		return "", fmt.Errorf("components: unknown component %q", name)
+	}
+
+	values := make(map[string]string, len(component.Params))
+	for _, param := range component.Params {
+		raw := lookup(props, param.Name)
+		if param.Required && strings.TrimSpace(raw) == "" {
+			return "", fmt.Errorf("components: %s needs prop %q", component.Name, param.Name)
+		}
+		if len(param.Values) > 0 && raw != "" {
+			if !contains(param.Values, raw) {
+				return "", fmt.Errorf("components: %s prop %q must be one of %s, got %q",
+					component.Name, param.Name, strings.Join(param.Values, ", "), raw)
+			}
+		}
+		if !param.Markup {
+			raw = html.EscapeString(raw)
+		}
+		values[param.Name] = raw
+	}
+
+	raw, err := vault.ReadFile(component.File)
+	if err != nil {
+		return "", fmt.Errorf("components: read %s: %w", component.File, err)
+	}
+
+	out, err := interpolate(string(raw), values)
+	if err != nil {
+		return "", fmt.Errorf("components: %s: %w", component.Name, err)
+	}
+	return out, nil
+}
+
+// Theme returns the embedded theme document as decoded JSON.
+//
+// The document is the SSoT the fragments read their density and layout from:
+// spacingScale.choice selects a padding set, layout.sidebarWidth is the width
+// of the left zone. See docs/usage/THEME_CONFIGURATION.md section 1.
+func Theme() (map[string]any, error) {
+	raw, err := vault.ReadFile(ThemeFile)
+	if err != nil {
+		return nil, fmt.Errorf("components: read %s: %w", ThemeFile, err)
+	}
+	theme := map[string]any{}
+	if err := json.Unmarshal(raw, &theme); err != nil {
+		return nil, fmt.Errorf("components: parse %s: %w", ThemeFile, err)
+	}
+	return theme, nil
+}
+
+// normalizeName accepts both spellings an agent may send: thesis-card and
+// thesis_card name the same component.
+func normalizeName(name string) string {
+	return strings.ReplaceAll(strings.TrimSpace(name), "_", "-")
+}
+
+// lookup reads a prop under its underscore name, then its hyphen spelling.
+func lookup(props map[string]string, name string) string {
+	if value, ok := props[name]; ok {
+		return value
+	}
+	return props[strings.ReplaceAll(name, "_", "-")]
+}
+
+func contains(set []string, value string) bool {
+	for _, candidate := range set {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
+
+// interpolate walks a template once, left to right, so a substituted value is
+// never reinterpreted as template syntax.
+func interpolate(template string, values map[string]string) (string, error) {
+	var out strings.Builder
+	for i := 0; i < len(template); {
+		open := strings.Index(template[i:], "{{")
+		if open < 0 {
+			out.WriteString(template[i:])
+			return out.String(), nil
+		}
+		open += i
+		out.WriteString(template[i:open])
+
+		close := strings.Index(template[open:], "}}")
+		if close < 0 {
+			return "", fmt.Errorf("unterminated placeholder at byte %d", open)
+		}
+		close += open
+		token := strings.TrimSpace(template[open+2 : close])
+		next := close + 2
+
+		switch {
+		case strings.HasPrefix(token, "?"):
+			name := strings.TrimSpace(token[1:])
+			marker := "{{/" + name + "}}"
+			blockEnd := strings.Index(template[next:], marker)
+			if blockEnd < 0 {
+				return "", fmt.Errorf("unclosed block %q", name)
+			}
+			blockEnd += next
+			if strings.TrimSpace(values[name]) != "" {
+				inner, err := interpolate(template[next:blockEnd], values)
+				if err != nil {
+					return "", err
+				}
+				out.WriteString(inner)
+			}
+			i = blockEnd + len(marker)
+		case strings.HasPrefix(token, "/"):
+			return "", fmt.Errorf("unexpected block close %q", token)
+		default:
+			value, ok := values[token]
+			if !ok {
+				return "", fmt.Errorf("undeclared placeholder %q", token)
+			}
+			out.WriteString(value)
+			i = next
+		}
+	}
+	return out.String(), nil
+}
