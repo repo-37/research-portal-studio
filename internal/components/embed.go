@@ -30,7 +30,7 @@ import (
 // vault is the component vault. Every name listed is part of the binary at
 // link time, so a missing file is a build failure rather than a runtime one.
 //
-//go:embed theme.json thesis_card.html metric_delta.html shell_3_zone.html dashboard_grid.html project_hero.html mobile_sheet.html
+//go:embed theme.json thesis_card.html metric_delta.html shell_3_zone.html dashboard_grid.html project_hero.html mobile_sheet.html section_stepper.html roadmap_horizontal.html figure_grid.html interactive_viewport.html
 var vault embed.FS
 
 // ThemeFile is the vault member holding the theme document.
@@ -137,6 +137,58 @@ var catalog = []Component{
 			{Name: "id", Required: true, Description: "DOM element id for JavaScript toggling."},
 			{Name: "title", Required: true, Description: "Drawer header title."},
 			{Name: "content", Required: true, Markup: true, Description: "Drawer body contents."},
+		},
+	},
+	{
+		Name:    "section-stepper",
+		File:    "section_stepper.html",
+		Summary: "Sequential study pagination footer with previous and next actions.",
+		Params: []Param{
+			{Name: "prev_url", Description: "URL of the previous study."},
+			{Name: "prev_title", Description: "Title of the previous study."},
+			{Name: "next_url", Description: "URL of the next study."},
+			{Name: "next_title", Description: "Title of the next study."},
+		},
+	},
+	{
+		Name:    "roadmap-horizontal",
+		File:    "roadmap_horizontal.html",
+		Summary: "Three-step horizontal validation milestone pipeline.",
+		Params: []Param{
+			{Name: "title", Description: "Roadmap section title."},
+			{Name: "step1_status", Required: true, Description: "Status of step 1."},
+			{Name: "step1_title", Required: true, Description: "Title of step 1."},
+			{Name: "step1_desc", Required: true, Description: "Description of step 1."},
+			{Name: "step2_status", Required: true, Description: "Status of step 2."},
+			{Name: "step2_title", Required: true, Description: "Title of step 2."},
+			{Name: "step2_desc", Required: true, Description: "Description of step 2."},
+			{Name: "step3_status", Required: true, Description: "Status of step 3."},
+			{Name: "step3_title", Required: true, Description: "Title of step 3."},
+			{Name: "step3_desc", Required: true, Description: "Description of step 3."},
+		},
+	},
+	{
+		Name:    "figure-grid",
+		File:    "figure_grid.html",
+		Summary: "Three-column analytical figure comparison grid.",
+		Params: []Param{
+			{Name: "col1_title", Required: true, Description: "Title for column 1."},
+			{Name: "col1_content", Required: true, Markup: true, Description: "Content/chart for column 1."},
+			{Name: "col2_title", Required: true, Description: "Title for column 2."},
+			{Name: "col2_content", Required: true, Markup: true, Description: "Content/chart for column 2."},
+			{Name: "col3_title", Required: true, Description: "Title for column 3."},
+			{Name: "col3_content", Required: true, Markup: true, Description: "Content/chart for column 3."},
+		},
+	},
+	{
+		Name:    "interactive-viewport",
+		File:    "interactive_viewport.html",
+		Summary: "16:9 stage viewport for sensor recordings and visual feeds.",
+		Params: []Param{
+			{Name: "title", Required: true, Description: "Feed title."},
+			{Name: "feed_caption", Required: true, Description: "Feed caption or placeholder text."},
+			{Name: "footer_label", Required: true, Description: "Footer status text."},
+			{Name: "metrics", Required: true, Description: "Stream telemetry or metrics summary."},
 		},
 	},
 }

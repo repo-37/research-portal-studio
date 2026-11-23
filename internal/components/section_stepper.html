@@ -1,0 +1,18 @@
+<nav aria-label="Section navigation" class="w-full mt-8 pt-6 border-t border-light-outline-variant dark:border-dark-outline-variant grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+  {{?prev_url}}<a href="{{prev_url}}" class="border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container rounded p-gutter-md text-left transition-colors">
+    <header class="mb-gutter-xs">
+      <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">← Previous Section</span>
+    </header>
+    <div>
+      <p class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">{{prev_title}}</p>
+    </div>
+  </a>{{/prev_url}}
+  {{?next_url}}<a href="{{next_url}}" class="border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container rounded p-gutter-md text-right transition-colors sm:col-start-2">
+    <header class="mb-gutter-xs">
+      <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">Next Section →</span>
+    </header>
+    <div>
+      <p class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">{{next_title}}</p>
+    </div>
+  </a>{{/next_url}}
+</nav>

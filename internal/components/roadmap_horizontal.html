@@ -1,0 +1,29 @@
+<section class="w-full flex flex-col gap-gutter-sm my-6">
+  {{?title}}<h2 class="w-full font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">{{title}}</h2>{{/title}}
+  <ol class="grid grid-cols-1 md:grid-cols-3 border border-light-outline-variant dark:border-dark-outline-variant rounded divide-y md:divide-y-0 md:divide-x divide-light-outline-variant dark:divide-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+    <li class="p-gutter-md flex flex-col gap-gutter-xs">
+      <div class="flex items-center justify-between font-mono text-mono-sm">
+        <span class="text-light-on-surface-variant dark:text-dark-outline">01</span>
+        <span class="text-light-on-surface dark:text-dark-on-surface font-semibold">{{step1_status}}</span>
+      </div>
+      <h3 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">{{step1_title}}</h3>
+      <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">{{step1_desc}}</p>
+    </li>
+    <li class="p-gutter-md flex flex-col gap-gutter-xs">
+      <div class="flex items-center justify-between font-mono text-mono-sm">
+        <span class="text-light-on-surface-variant dark:text-dark-outline">02</span>
+        <span class="text-light-on-surface dark:text-dark-on-surface font-semibold">{{step2_status}}</span>
+      </div>
+      <h3 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">{{step2_title}}</h3>
+      <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">{{step2_desc}}</p>
+    </li>
+    <li class="p-gutter-md flex flex-col gap-gutter-xs">
+      <div class="flex items-center justify-between font-mono text-mono-sm">
+        <span class="text-light-on-surface-variant dark:text-dark-outline">03</span>
+        <span class="text-light-on-surface dark:text-dark-on-surface font-semibold">{{step3_status}}</span>
+      </div>
+      <h3 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">{{step3_title}}</h3>
+      <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">{{step3_desc}}</p>
+    </li>
+  </ol>
+</section>

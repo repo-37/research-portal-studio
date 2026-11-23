@@ -577,14 +577,26 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 	}
 	themeCSS := theme.CSS()
 
-	for _, page := range docs {
+	for idx, page := range docs {
+		body := page.Body
+		// Inject section stepper if there are multiple documents
+		if len(docs) > 1 {
+			var prevDoc, nextDoc *doc
+			if idx > 0 {
+				prevDoc = &docs[idx-1]
+			}
+			if idx+1 < len(docs) {
+				nextDoc = &docs[idx+1]
+			}
+			body += renderStepper(prevDoc, nextDoc)
+		}
 		payload := shellData{
 			Title:     page.Title,
 			SiteTitle: "Research Portal Studio",
 			BrandTag:  "RESEARCH",
 			Density:   theme.Density,
 			Nav:       buildNav(docs, page.Target),
-			Body:      page.Body,
+			Body:      body,
 			ThemeCSS:  themeCSS,
 			BaseCSS:   baseCSS,
 			Active:    page.Target,
@@ -780,6 +792,30 @@ type shellData struct {
 }
 
 // buildNav renders the sidebar link list with the current page marked.
+
+// renderStepper generates the sequential next/previous footer for studies.
+func renderStepper(prev, next *doc) string {
+	if prev == nil && next == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(`
+<nav aria-label="Section navigation" class="w-full mt-8 pt-6 border-t border-light-outline-variant dark:border-dark-outline-variant grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">`)
+	if prev != nil {
+		fmt.Fprintf(&b, `<a href="%s" class="border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container rounded p-gutter-md text-left transition-colors"><header class="mb-gutter-xs"><span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">← Previous Section</span></header><div><p class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">%s</p></div></a>`,
+			prev.Target, template.HTMLEscapeString(prev.Title))
+	} else {
+		b.WriteString(`<div></div>`)
+	}
+	if next != nil {
+		fmt.Fprintf(&b, `<a href="%s" class="border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container rounded p-gutter-md text-right transition-colors"><header class="mb-gutter-xs"><span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">Next Section →</span></header><div><p class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">%s</p></div></a>`,
+			next.Target, template.HTMLEscapeString(next.Title))
+	}
+	b.WriteString(`</nav>
+`)
+	return b.String()
+}
+
 func buildNav(docs []doc, active string) string {
 	var b strings.Builder
 	b.WriteString(`<ul class="nav-list">`)
@@ -1238,7 +1274,59 @@ func componentCatalog() []componentSpec {
 				{Name: "body", Type: "string", Required: true, Description: "Section body."},
 			},
 			Template: `<section class="study-card"><h2>{{title}}</h2>{{body}}</section>`,
+		},		{
+			Name:    "section-stepper",
+			Summary: "Sequential study pagination footer with previous and next actions.",
+			Params: []paramSpec{
+				{Name: "prev_url", Type: "string", Required: false, Description: "URL of the previous study."},
+				{Name: "prev_title", Type: "string", Required: false, Description: "Title of the previous study."},
+				{Name: "next_url", Type: "string", Required: false, Description: "URL of the next study."},
+				{Name: "next_title", Type: "string", Required: false, Description: "Title of the next study."},
+			},
+			Template: `<nav class="section-stepper">{{prev_url}}{{prev_title}}{{next_url}}{{next_title}}</nav>`,
 		},
+		{
+			Name:    "roadmap-horizontal",
+			Summary: "Three-step horizontal validation milestone pipeline.",
+			Params: []paramSpec{
+				{Name: "title", Type: "string", Required: false, Description: "Roadmap section title."},
+				{Name: "step1_status", Type: "string", Required: true, Description: "Status of step 1."},
+				{Name: "step1_title", Type: "string", Required: true, Description: "Title of step 1."},
+				{Name: "step1_desc", Type: "string", Required: true, Description: "Description of step 1."},
+				{Name: "step2_status", Type: "string", Required: true, Description: "Status of step 2."},
+				{Name: "step2_title", Type: "string", Required: true, Description: "Title of step 2."},
+				{Name: "step2_desc", Type: "string", Required: true, Description: "Description of step 2."},
+				{Name: "step3_status", Type: "string", Required: true, Description: "Status of step 3."},
+				{Name: "step3_title", Type: "string", Required: true, Description: "Title of step 3."},
+				{Name: "step3_desc", Type: "string", Required: true, Description: "Description of step 3."},
+			},
+			Template: `<div class="roadmap-horizontal">{{title}}{{step1_status}}{{step1_title}}{{step1_desc}}{{step2_status}}{{step2_title}}{{step2_desc}}{{step3_status}}{{step3_title}}{{step3_desc}}</div>`,
+		},
+		{
+			Name:    "figure-grid",
+			Summary: "Three-column analytical figure comparison grid.",
+			Params: []paramSpec{
+				{Name: "col1_title", Type: "string", Required: true, Description: "Title for column 1."},
+				{Name: "col1_content", Type: "string", Required: true, Description: "Content/chart for column 1."},
+				{Name: "col2_title", Type: "string", Required: true, Description: "Title for column 2."},
+				{Name: "col2_content", Type: "string", Required: true, Description: "Content/chart for column 2."},
+				{Name: "col3_title", Type: "string", Required: true, Description: "Title for column 3."},
+				{Name: "col3_content", Type: "string", Required: true, Description: "Content/chart for column 3."},
+			},
+			Template: `<div class="figure-grid">{{col1_title}}{{col1_content}}{{col2_title}}{{col2_content}}{{col3_title}}{{col3_content}}</div>`,
+		},
+		{
+			Name:    "interactive-viewport",
+			Summary: "16:9 stage viewport for sensor recordings and visual feeds.",
+			Params: []paramSpec{
+				{Name: "title", Type: "string", Required: true, Description: "Feed title."},
+				{Name: "feed_caption", Type: "string", Required: true, Description: "Feed caption or placeholder text."},
+				{Name: "footer_label", Type: "string", Required: true, Description: "Footer status text."},
+				{Name: "metrics", Type: "string", Required: true, Description: "Stream telemetry or metrics summary."},
+			},
+			Template: `<div class="interactive-viewport">{{title}}{{feed_caption}}{{footer_label}}{{metrics}}</div>`,
+		},
+
 	}
 }
 
