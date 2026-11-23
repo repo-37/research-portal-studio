@@ -1,0 +1,1377 @@
+// Command portal is the single-binary entry point of Research Portal Studio.
+//
+// One executable carries four responsibilities: compiling Markdown studies into
+// a static portal (build), serving that portal over HTTP (serve), speaking the
+// Model Context Protocol to a coding agent over stdio (mcp), and reading or
+// writing the portal theme (theme). doctor reports whether the environment can
+// do all of them.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"syscall"
+	"text/template"
+	"time"
+	"unicode"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+	gmhtml "github.com/yuin/goldmark/renderer/html"
+)
+
+// Version is the reported build version, overridable at link time.
+var Version = "0.2.0"
+
+// Exit codes shared by every subcommand.
+const (
+	exitOK    = 0
+	exitFail  = 1
+	exitUsage = 2
+)
+
+const usageText = `portal - Research Portal Studio single binary
+
+Usage:
+  portal <command> [flags]
+
+Commands:
+  build    Compile Markdown studies into a static portal
+  serve    Serve a compiled portal over HTTP
+  mcp      Run the Model Context Protocol server over stdio
+  theme    Inspect or edit the portal theme
+  doctor   Report whether this environment can build, serve and serve MCP
+  version  Print the binary version
+  help     Print this message
+
+Run "portal <command> -h" for the flags of a command.
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run dispatches args to a subcommand and returns the process exit code. It is
+// the only entry point tests need.
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usageText)
+		return exitUsage
+	}
+
+	command, rest := args[0], args[1:]
+	switch command {
+	case "build":
+		return runBuild(rest, stdout, stderr)
+	case "serve":
+		return runServe(rest, stdout, stderr)
+	case "mcp":
+		return runMCP(rest, os.Stdin, stdout, stderr)
+	case "theme":
+		return runTheme(rest, stdout, stderr)
+	case "doctor":
+		return runDoctor(rest, stdout, stderr)
+	case "version", "-v", "--version":
+		fmt.Fprintf(stdout, "portal %s\n", Version)
+		return exitOK
+	case "help", "-h", "--help":
+		fmt.Fprint(stdout, usageText)
+		return exitOK
+	default:
+		fmt.Fprintf(stderr, "portal: unknown command %q\n\n", command)
+		fmt.Fprint(stderr, usageText)
+		return exitUsage
+	}
+}
+
+// newFlagSet builds a flag set that writes usage to stderr and never exits the
+// process, so every subcommand returns an exit code instead.
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	return flags
+}
+
+// ---------------------------------------------------------------------------
+// Theme
+// ---------------------------------------------------------------------------
+
+// Typography holds the three font stacks and the base type metrics.
+type Typography struct {
+	FontSerif    string `json:"fontSerif"`
+	FontSans     string `json:"fontSans"`
+	FontMono     string `json:"fontMono"`
+	BaseFontSize string `json:"baseFontSize"`
+	LineHeight   string `json:"lineHeight"`
+}
+
+// Layout holds the structural widths and hairline geometry.
+type Layout struct {
+	MaxWidth       string `json:"maxWidth"`
+	SidebarWidth   string `json:"sidebarWidth"`
+	InspectorWidth string `json:"inspectorWidth"`
+	ContentWidth   string `json:"contentWidth"`
+	Radius         string `json:"radius"`
+	BorderWidth    string `json:"borderWidth"`
+}
+
+// Spacing is one density preset.
+type Spacing struct {
+	PaddingSection string `json:"paddingSection"`
+	PaddingCard    string `json:"paddingCard"`
+	GapGrid        string `json:"gapGrid"`
+	MarginBlock    string `json:"marginBlock"`
+}
+
+// SpacingScale carries the selected preset name and every available preset.
+type SpacingScale struct {
+	Choice  string             `json:"choice"`
+	Options map[string]Spacing `json:"options"`
+}
+
+// Theme is the declarative portal.theme.json document.
+type Theme struct {
+	Theme        string       `json:"theme"`
+	Density      string       `json:"density"`
+	Typography   Typography   `json:"typography"`
+	Layout       Layout       `json:"layout"`
+	SpacingScale SpacingScale `json:"spacingScale"`
+}
+
+// defaultThemePath is where a project overrides the built-in theme.
+const defaultThemePath = "portal.theme.json"
+
+// defaultTheme returns the embedded Monograph defaults. It mirrors
+// internal/components/theme.json so the binary carries no data files.
+func defaultTheme() Theme {
+	return Theme{
+		Theme:   "monograph-default",
+		Density: "compact",
+		Typography: Typography{
+			FontSerif:    "Tinos, 'Times New Roman', serif",
+			FontSans:     "Arimo, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+			FontMono:     "Cousine, 'SF Mono', Menlo, Consolas, monospace",
+			BaseFontSize: "15px",
+			LineHeight:   "1.6",
+		},
+		Layout: Layout{
+			MaxWidth:       "1440px",
+			SidebarWidth:   "270px",
+			InspectorWidth: "320px",
+			ContentWidth:   "760px",
+			Radius:         "2px",
+			BorderWidth:    "1px",
+		},
+		SpacingScale: SpacingScale{
+			Choice: "compact",
+			Options: map[string]Spacing{
+				"dense": {
+					PaddingSection: "1rem",
+					PaddingCard:    "0.75rem",
+					GapGrid:        "0.5rem",
+					MarginBlock:    "0.75rem",
+				},
+				"compact": {
+					PaddingSection: "1.5rem",
+					PaddingCard:    "1rem",
+					GapGrid:        "1rem",
+					MarginBlock:    "1.25rem",
+				},
+				"comfortable": {
+					PaddingSection: "2.5rem",
+					PaddingCard:    "1.5rem",
+					GapGrid:        "1.5rem",
+					MarginBlock:    "2rem",
+				},
+			},
+		},
+	}
+}
+
+// loadTheme reads path. A missing file is not an error: the built-in theme is
+// returned with found set to false.
+func loadTheme(path string) (theme Theme, found bool, err error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return defaultTheme(), false, nil
+	}
+	if err != nil {
+		return Theme{}, false, fmt.Errorf("read theme %s: %w", path, err)
+	}
+
+	theme = defaultTheme()
+	if err := json.Unmarshal(raw, &theme); err != nil {
+		return Theme{}, true, fmt.Errorf("parse theme %s: %w", path, err)
+	}
+	if theme.SpacingScale.Options == nil {
+		theme.SpacingScale.Options = defaultTheme().SpacingScale.Options
+	}
+	if err := theme.Validate(); err != nil {
+		return Theme{}, true, fmt.Errorf("invalid theme %s: %w", path, err)
+	}
+	return theme, true, nil
+}
+
+// Validate rejects a theme whose density names no preset or whose fonts are
+// empty, the two failures that silently produce an unstyled portal.
+func (t Theme) Validate() error {
+	if _, ok := t.SpacingScale.Options[t.SpacingScale.Choice]; !ok {
+		return fmt.Errorf("spacingScale.choice %q is not one of the defined presets", t.SpacingScale.Choice)
+	}
+	if t.Density != "" {
+		if _, ok := t.SpacingScale.Options[t.Density]; !ok {
+			return fmt.Errorf("density %q is not one of the defined presets", t.Density)
+		}
+	}
+	for name, value := range map[string]string{
+		"typography.fontSerif": t.Typography.FontSerif,
+		"typography.fontSans":  t.Typography.FontSans,
+		"typography.fontMono":  t.Typography.FontMono,
+	} {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("%s is empty", name)
+		}
+	}
+	return nil
+}
+
+// ActiveSpacing returns the spacing preset the theme selects.
+func (t Theme) ActiveSpacing() Spacing {
+	name := t.Density
+	if name == "" {
+		name = t.SpacingScale.Choice
+	}
+	if preset, ok := t.SpacingScale.Options[name]; ok {
+		return preset
+	}
+	return defaultTheme().SpacingScale.Options["compact"]
+}
+
+// CSS renders the :root token block documented in
+// docs/usage/THEME_CONFIGURATION.md section 3.
+func (t Theme) CSS() string {
+	spacing := t.ActiveSpacing()
+	var b strings.Builder
+	b.WriteString("@layer reset, tokens, layout, components, editorial;\n\n@layer tokens {\n  :root {\n")
+	fmt.Fprintf(&b, "    --font-serif: %s;\n", quoteFontStack(t.Typography.FontSerif))
+	fmt.Fprintf(&b, "    --font-sans: %s;\n", quoteFontStack(t.Typography.FontSans))
+	fmt.Fprintf(&b, "    --font-mono: %s;\n", quoteFontStack(t.Typography.FontMono))
+	fmt.Fprintf(&b, "    --font-size-base: %s;\n", t.Typography.BaseFontSize)
+	fmt.Fprintf(&b, "    --line-height: %s;\n", t.Typography.LineHeight)
+	b.WriteString("\n")
+	fmt.Fprintf(&b, "    --portal-max-w: %s;\n", t.Layout.MaxWidth)
+	fmt.Fprintf(&b, "    --sidebar-w: %s;\n", t.Layout.SidebarWidth)
+	fmt.Fprintf(&b, "    --inspector-w: %s;\n", t.Layout.InspectorWidth)
+	fmt.Fprintf(&b, "    --content-max-w: %s;\n", t.Layout.ContentWidth)
+	fmt.Fprintf(&b, "    --radius: %s;\n", t.Layout.Radius)
+	fmt.Fprintf(&b, "    --border-w: %s;\n", t.Layout.BorderWidth)
+	b.WriteString("\n")
+	fmt.Fprintf(&b, "    --padding-section: %s;\n", spacing.PaddingSection)
+	fmt.Fprintf(&b, "    --padding-card: %s;\n", spacing.PaddingCard)
+	fmt.Fprintf(&b, "    --gap-grid: %s;\n", spacing.GapGrid)
+	fmt.Fprintf(&b, "    --margin-block: %s;\n", spacing.MarginBlock)
+	b.WriteString("\n    --surface-lowest: #FFFFFF;\n    --surface: #FAFAFA;\n    --surface-high: #E4E4E7;\n    --primary: #09090B;\n    --outline-variant: #E4E4E7;\n")
+	b.WriteString("  }\n}\n")
+	return b.String()
+}
+
+// WriteFile persists the theme as indented JSON, creating parent directories.
+func (t Theme) WriteFile(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil && filepath.Dir(path) != "." {
+		return fmt.Errorf("create theme directory: %w", err)
+	}
+	raw, err := json.MarshalIndent(t, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode theme: %w", err)
+	}
+	raw = append(raw, '\n')
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		return fmt.Errorf("write theme %s: %w", path, err)
+	}
+	return nil
+}
+
+// genericFonts are the CSS keywords that must stay unquoted in a font stack.
+var genericFonts = map[string]bool{
+	"serif": true, "sans-serif": true, "monospace": true, "cursive": true,
+	"fantasy": true, "system-ui": true, "ui-serif": true, "ui-sans-serif": true,
+	"ui-monospace": true, "emoji": true, "math": true, "inherit": true,
+}
+
+// quoteFontStack rewrites "Tinos, 'Times New Roman', serif" as
+// `"Tinos", "Times New Roman", serif`, the form the token sheet documents.
+func quoteFontStack(stack string) string {
+	parts := strings.Split(stack, ",")
+	for i, part := range parts {
+		name := strings.TrimSpace(part)
+		if name == "" {
+			continue
+		}
+		if genericFonts[strings.ToLower(name)] || strings.ContainsAny(name, `"`) {
+			parts[i] = name
+			continue
+		}
+		parts[i] = `"` + strings.Trim(name, `'"`) + `"`
+	}
+	return strings.Join(parts, ", ")
+}
+
+// runTheme implements `portal theme get|set|css|init`.
+func runTheme(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "portal theme: expected one of get, set, css, init")
+		return exitUsage
+	}
+
+	sub, rest := args[0], args[1:]
+	flags := newFlagSet("theme "+sub, stderr)
+	path := flags.String("path", defaultThemePath, "path to portal.theme.json")
+	density := flags.String("density", "", "density preset: dense, compact, comfortable")
+	fontSerif := flags.String("font-serif", "", "serif font stack")
+	fontSans := flags.String("font-sans", "", "sans font stack")
+	fontMono := flags.String("font-mono", "", "monospace font stack")
+	baseSize := flags.String("base-font-size", "", "base font size, for example 15px")
+	lineHeight := flags.String("line-height", "", "base line height, for example 1.6")
+	if err := flags.Parse(rest); err != nil {
+		return exitUsage
+	}
+
+	theme, found, err := loadTheme(*path)
+	if err != nil {
+		fmt.Fprintf(stderr, "portal theme: %v\n", err)
+		return exitFail
+	}
+
+	switch sub {
+	case "get":
+		raw, err := json.MarshalIndent(theme, "", "  ")
+		if err != nil {
+			fmt.Fprintf(stderr, "portal theme: %v\n", err)
+			return exitFail
+		}
+		source := *path
+		if !found {
+			source = *path + " (missing, built-in default)"
+		}
+		fmt.Fprintf(stdout, "# %s\n%s\n", source, raw)
+		return exitOK
+
+	case "css":
+		fmt.Fprint(stdout, theme.CSS())
+		return exitOK
+
+	case "init":
+		if found {
+			fmt.Fprintf(stdout, "portal theme: %s already exists, left unchanged\n", *path)
+			return exitOK
+		}
+		if err := theme.WriteFile(*path); err != nil {
+			fmt.Fprintf(stderr, "portal theme: %v\n", err)
+			return exitFail
+		}
+		fmt.Fprintf(stdout, "portal theme: wrote %s\n", *path)
+		return exitOK
+
+	case "set":
+		changed := false
+		if *density != "" {
+			if _, ok := theme.SpacingScale.Options[*density]; !ok {
+				fmt.Fprintf(stderr, "portal theme: unknown density %q (want dense, compact or comfortable)\n", *density)
+				return exitUsage
+			}
+			theme.Density = *density
+			theme.SpacingScale.Choice = *density
+			changed = true
+		}
+		if *fontSerif != "" {
+			theme.Typography.FontSerif = *fontSerif
+			changed = true
+		}
+		if *fontSans != "" {
+			theme.Typography.FontSans = *fontSans
+			changed = true
+		}
+		if *fontMono != "" {
+			theme.Typography.FontMono = *fontMono
+			changed = true
+		}
+		if *baseSize != "" {
+			theme.Typography.BaseFontSize = *baseSize
+			changed = true
+		}
+		if *lineHeight != "" {
+			theme.Typography.LineHeight = *lineHeight
+			changed = true
+		}
+		if !changed {
+			fmt.Fprintln(stderr, "portal theme set: no change requested, pass --density or a typography flag")
+			return exitUsage
+		}
+		theme.SpacingScale.Choice = theme.Density
+		if err := theme.Validate(); err != nil {
+			fmt.Fprintf(stderr, "portal theme: %v\n", err)
+			return exitFail
+		}
+		if err := theme.WriteFile(*path); err != nil {
+			fmt.Fprintf(stderr, "portal theme: %v\n", err)
+			return exitFail
+		}
+		fmt.Fprintf(stdout, "portal theme: updated %s (density %s)\n", *path, theme.Density)
+		return exitOK
+
+	default:
+		fmt.Fprintf(stderr, "portal theme: unknown subcommand %q (want get, set, css, init)\n", sub)
+		return exitUsage
+	}
+}
+
+// ---------------------------------------------------------------------------
+// build
+// ---------------------------------------------------------------------------
+
+// buildOptions are the resolved flags of `portal build`.
+type buildOptions struct {
+	Source    string
+	Output    string
+	Config    string
+	ThemePath string
+	Quiet     bool
+}
+
+// doc is one discovered Markdown source and its compiled target.
+type doc struct {
+	SourcePath string
+	Target     string
+	Title      string
+	Body       string
+	IsIndex    bool
+}
+
+// runBuild implements `portal build`.
+func runBuild(args []string, stdout, stderr io.Writer) int {
+	flags := newFlagSet("build", stderr)
+	source := flags.String("source", ".", "root directory of the Markdown repository")
+	flags.StringVar(source, "s", ".", "shorthand for --source")
+	output := flags.String("output", "./portal", "directory that receives the compiled portal")
+	flags.StringVar(output, "o", "./portal", "shorthand for --output")
+	config := flags.String("config", "portal.yaml", "portal.yaml navigation file")
+	flags.StringVar(config, "c", "portal.yaml", "shorthand for --config")
+	themePath := flags.String("theme", defaultThemePath, "portal.theme.json to compile against")
+	quiet := flags.Bool("quiet", false, "print only errors")
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "Usage: portal build [flags]\n\nFlags:\n")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	opts := buildOptions{Source: *source, Output: *output, Config: *config, ThemePath: *themePath, Quiet: *quiet}
+	pages, err := compileSite(opts, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "portal build: %v\n", err)
+		return exitFail
+	}
+	if !opts.Quiet {
+		fmt.Fprintf(stdout, "portal build: %d page(s) written to %s\n", pages, opts.Output)
+	}
+	return exitOK
+}
+
+// compileSite walks the source tree, renders every Markdown file and writes the
+// portal. It returns the number of pages written.
+func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
+	source, err := filepath.Abs(opts.Source)
+	if err != nil {
+		return 0, err
+	}
+	if info, err := os.Stat(source); err != nil || !info.IsDir() {
+		return 0, fmt.Errorf("source %s is not a directory", opts.Source)
+	}
+
+	theme, _, err := loadTheme(opts.ThemePath)
+	if err != nil {
+		return 0, err
+	}
+
+	if _, err := os.Stat(opts.Config); err == nil {
+		fmt.Fprintf(stderr, "portal build: navigation from %s is not implemented yet, using discovery mode\n", opts.Config)
+	}
+
+	renderer := goldmark.New(
+		goldmark.WithExtensions(extension.GFM),
+		goldmark.WithRendererOptions(gmhtml.WithUnsafe()),
+	)
+
+	sources, err := discoverMarkdown(source, opts.Output)
+	if err != nil {
+		return 0, err
+	}
+	if len(sources) == 0 {
+		return 0, fmt.Errorf("no Markdown files found under %s", opts.Source)
+	}
+
+	docs := make([]doc, 0, len(sources))
+	for _, path := range sources {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return 0, fmt.Errorf("read %s: %w", path, err)
+		}
+		body, title := splitFrontmatter(string(raw))
+		if title == "" {
+			title = headingTitle(body)
+		}
+		if title == "" {
+			title = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		}
+
+		var rendered strings.Builder
+		if err := renderer.Convert([]byte(body), &rendered); err != nil {
+			return 0, fmt.Errorf("render %s: %w", path, err)
+		}
+
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return 0, err
+		}
+		target := targetName(rel)
+		docs = append(docs, doc{
+			SourcePath: path,
+			Target:     target,
+			Title:      title,
+			Body:       normalizeLinks(rendered.String()),
+			IsIndex:    target == "index.html",
+		})
+	}
+
+	// README first so the sidebar opens on the executive summary.
+	sort.SliceStable(docs, func(i, j int) bool {
+		if docs[i].IsIndex != docs[j].IsIndex {
+			return docs[i].IsIndex
+		}
+		return docs[i].Title < docs[j].Title
+	})
+
+	if err := os.MkdirAll(opts.Output, 0o755); err != nil {
+		return 0, fmt.Errorf("create output %s: %w", opts.Output, err)
+	}
+
+	shell, err := template.New("shell").Parse(shellTemplate)
+	if err != nil {
+		return 0, err
+	}
+	themeCSS := theme.CSS()
+
+	for _, page := range docs {
+		payload := shellData{
+			Title:     page.Title,
+			SiteTitle: "Research Portal Studio",
+			BrandTag:  "RESEARCH",
+			Density:   theme.Density,
+			Nav:       buildNav(docs, page.Target),
+			Body:      page.Body,
+			ThemeCSS:  themeCSS,
+			BaseCSS:   baseCSS,
+			Active:    page.Target,
+		}
+		path := filepath.Join(opts.Output, page.Target)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return 0, fmt.Errorf("create page directory: %w", err)
+		}
+		file, err := os.Create(path)
+		if err != nil {
+			return 0, fmt.Errorf("create %s: %w", path, err)
+		}
+		if err := shell.Execute(file, payload); err != nil {
+			file.Close()
+			return 0, fmt.Errorf("write %s: %w", path, err)
+		}
+		if err := file.Close(); err != nil {
+			return 0, fmt.Errorf("close %s: %w", path, err)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(opts.Output, "theme.css"), []byte(themeCSS), 0o644); err != nil {
+		return 0, fmt.Errorf("write theme.css: %w", err)
+	}
+	for _, asset := range []string{"app.js", "style.css"} {
+		if err := copyAsset(filepath.Join(opts.Source, asset), filepath.Join(opts.Output, asset)); err != nil {
+			return 0, err
+		}
+	}
+	return len(docs), nil
+}
+
+// copyAsset copies an optional asset, ignoring a source that does not exist.
+func copyAsset(from, to string) error {
+	raw, err := os.ReadFile(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read asset %s: %w", from, err)
+	}
+	if err := os.WriteFile(to, raw, 0o644); err != nil {
+		return fmt.Errorf("write asset %s: %w", to, err)
+	}
+	return nil
+}
+
+// discoverMarkdown returns every Markdown file under root, skipping version
+// control, dependency and output directories.
+func discoverMarkdown(root, output string) ([]string, error) {
+	skip := map[string]bool{".git": true, "node_modules": true, ".scratch": true}
+	absOutput, _ := filepath.Abs(output)
+
+	var found []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if skip[entry.Name()] {
+				return fs.SkipDir
+			}
+			if abs, err := filepath.Abs(path); err == nil && abs == absOutput {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if strings.EqualFold(filepath.Ext(path), ".md") {
+			found = append(found, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walk %s: %w", root, err)
+	}
+	sort.Strings(found)
+	return found, nil
+}
+
+// splitFrontmatter strips a leading YAML block and returns the remaining body
+// with a title taken from the frontmatter, if it names one.
+func splitFrontmatter(raw string) (body, title string) {
+	trimmed := strings.TrimPrefix(raw, "\ufeff")
+	if !strings.HasPrefix(trimmed, "---\n") && !strings.HasPrefix(trimmed, "---\r\n") {
+		return trimmed, ""
+	}
+	rest := trimmed[strings.Index(trimmed, "\n")+1:]
+	end := strings.Index(rest, "\n---")
+	if end < 0 {
+		return trimmed, ""
+	}
+	header := rest[:end]
+	body = rest[end+len("\n---"):]
+	body = strings.TrimPrefix(body, "\r")
+	body = strings.TrimPrefix(body, "\n")
+	for _, line := range strings.Split(header, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(key), "title") {
+			title = strings.Trim(strings.TrimSpace(value), `"'`)
+		}
+	}
+	return body, title
+}
+
+// headingTitle returns the text of the first level-one heading.
+func headingTitle(body string) string {
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "# ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "# "))
+		}
+	}
+	return ""
+}
+
+// slugify lowercases a page name and reduces it to URL-safe characters.
+func slugify(name string) string {
+	var b strings.Builder
+	previousDash := false
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+			previousDash = false
+		case !previousDash:
+			b.WriteRune('-')
+			previousDash = true
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		slug = "page"
+	}
+	return slug
+}
+
+// targetName maps a source path to its compiled HTML filename. README.md is the
+// site index, everything else keeps its directory and takes a slugged name.
+func targetName(rel string) string {
+	dir := filepath.Dir(rel)
+	base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+	var name string
+	if strings.EqualFold(base, "readme") || strings.EqualFold(base, "index") {
+		name = "index.html"
+	} else {
+		name = slugify(base) + ".html"
+	}
+	if dir == "." {
+		return name
+	}
+	return filepath.ToSlash(filepath.Join(dir, name))
+}
+
+var markdownHref = regexp.MustCompile(`href="([^"]+?)\.md(#[^"]*)?"`)
+
+// normalizeLinks rewrites intra-corpus .md links to their compiled .html
+// targets, preserving anchors, as docs/dev/ARCHITECTURE.md stage 3 requires.
+func normalizeLinks(rendered string) string {
+	return markdownHref.ReplaceAllStringFunc(rendered, func(match string) string {
+		sub := markdownHref.FindStringSubmatch(match)
+		href := sub[1]
+		if strings.HasSuffix(href, "README") || strings.HasSuffix(href, "readme") {
+			href = strings.TrimSuffix(href, "README")
+			href = strings.TrimSuffix(href, "readme") + "index"
+		}
+		return `href="` + href + `.html` + sub[2] + `"`
+	})
+}
+
+// shellData feeds shellTemplate.
+type shellData struct {
+	Title     string
+	SiteTitle string
+	BrandTag  string
+	Density   string
+	Nav       string
+	Body      string
+	ThemeCSS  string
+	BaseCSS   string
+	Active    string
+}
+
+// buildNav renders the sidebar link list with the current page marked.
+func buildNav(docs []doc, active string) string {
+	var b strings.Builder
+	b.WriteString(`<ul class="nav-list">`)
+	for _, page := range docs {
+		class := ""
+		if active == page.Target {
+			class = ` class="is-active"`
+		}
+		fmt.Fprintf(&b, `<li><a href="%s"%s>%s</a></li>`, page.Target, class, template.HTMLEscapeString(page.Title))
+	}
+	b.WriteString(`</ul>`)
+	return b.String()
+}
+
+const shellTemplate = `<!doctype html>
+<html lang="en" data-density="{{.Density}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} - {{.SiteTitle}}</title>
+<style>
+{{.ThemeCSS}}
+{{.BaseCSS}}
+</style>
+</head>
+<body>
+<div class="portal-shell">
+<aside class="portal-sidebar">
+<span class="brand-tag">{{.BrandTag}}</span>
+<nav class="portal-nav">
+{{.Nav}}
+</nav>
+<footer class="sidebar-footer"><span class="status-dot"></span>{{.SiteTitle}}</footer>
+</aside>
+<main class="portal-main">
+<article class="study-card">
+{{.Body}}
+</article>
+</main>
+</div>
+</body>
+</html>
+`
+
+const baseCSS = `@layer layout, components, editorial;
+
+@layer layout {
+  body {
+    margin: 0;
+    background: var(--surface);
+    color: var(--primary);
+    font-family: var(--font-sans);
+    font-size: var(--font-size-base);
+    line-height: var(--line-height);
+  }
+  .portal-shell {
+    display: grid;
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    max-width: var(--portal-max-w);
+    margin: 0 auto;
+    min-height: 100vh;
+  }
+  .portal-sidebar {
+    border-right: var(--border-w) solid var(--outline-variant);
+    padding: var(--padding-section);
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-grid);
+  }
+  .portal-main { padding: var(--padding-section); }
+}
+
+@layer components {
+  .brand-tag {
+    font-family: var(--font-mono);
+    letter-spacing: 0.14em;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+  }
+  .nav-list { list-style: none; margin: 0; padding: 0; }
+  .nav-list a {
+    display: block;
+    padding: 0.35rem 0.5rem;
+    color: inherit;
+    text-decoration: none;
+    border-left: 2px solid transparent;
+  }
+  .nav-list a.is-active { border-left-color: var(--primary); font-weight: 600; }
+  .sidebar-footer {
+    margin-top: auto;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--surface-high);
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+  .study-card {
+    max-width: var(--content-max-w);
+    background: var(--surface-lowest);
+    border: var(--border-w) solid var(--outline-variant);
+    border-radius: var(--radius);
+    padding: var(--padding-card);
+    margin-block: var(--margin-block);
+  }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: var(--border-w) solid var(--outline-variant); padding: 0.5rem 0.75rem; text-align: left; }
+  pre { overflow-x: auto; font-family: var(--font-mono); }
+}
+
+@layer editorial {
+  h1, h2, h3, h4 { font-family: var(--font-serif); line-height: 1.25; }
+  h1 { font-size: 2rem; margin-block: 0 1rem; }
+  h2 { font-size: 1.35rem; margin-block: var(--margin-block) 0.5rem; }
+  a { color: var(--primary); text-underline-offset: 2px; }
+  blockquote {
+    margin-inline: 0;
+    padding-left: var(--padding-card);
+    border-left: 2px solid var(--primary);
+  }
+}
+`
+
+// ---------------------------------------------------------------------------
+// serve
+// ---------------------------------------------------------------------------
+
+// serveHandler returns the HTTP handler mounted at the root of a compiled
+// portal. /healthz answers without touching disk.
+func serveHandler(dir string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		io.WriteString(w, "ok\n")
+	})
+	mux.Handle("/", http.FileServer(http.Dir(dir)))
+	return mux
+}
+
+// runServe implements `portal serve`.
+func runServe(args []string, stdout, stderr io.Writer) int {
+	flags := newFlagSet("serve", stderr)
+	addr := flags.String("addr", ":8080", "listen address")
+	dir := flags.String("dir", "./portal", "directory holding the compiled portal")
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "Usage: portal serve [flags]\n\nFlags:\n")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	info, err := os.Stat(*dir)
+	if err != nil || !info.IsDir() {
+		fmt.Fprintf(stderr, "portal serve: %s is not a directory, run portal build first\n", *dir)
+		return exitFail
+	}
+
+	listener, err := net.Listen("tcp", *addr)
+	if err != nil {
+		fmt.Fprintf(stderr, "portal serve: %v\n", err)
+		return exitFail
+	}
+
+	server := &http.Server{
+		Handler:           serveHandler(*dir),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	fmt.Fprintf(stdout, "portal serve: http://%s serving %s\n", listener.Addr().String(), *dir)
+
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-signals.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		server.Shutdown(shutdown)
+	}()
+
+	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fmt.Fprintf(stderr, "portal serve: %v\n", err)
+		return exitFail
+	}
+	return exitOK
+}
+
+// ---------------------------------------------------------------------------
+// mcp
+// ---------------------------------------------------------------------------
+
+// rpcRequest is one JSON-RPC 2.0 request frame.
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// rpcError is the JSON-RPC 2.0 error object.
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// rpcResponse is one JSON-RPC 2.0 response frame.
+type rpcResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+// paramSpec documents one component parameter.
+type paramSpec struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Required    bool   `json:"required"`
+	Description string `json:"description"`
+}
+
+// componentSpec is one entry of the embedded component vault.
+type componentSpec struct {
+	Name     string      `json:"name"`
+	Summary  string      `json:"summary"`
+	Params   []paramSpec `json:"params"`
+	Template string      `json:"template"`
+}
+
+// componentCatalog is the read-only vault the MCP tools expose. It mirrors the
+// wrappers documented in docs/dev/ARCHITECTURE.md sections 2 and 3.
+func componentCatalog() []componentSpec {
+	return []componentSpec{
+		{
+			Name:    "callout",
+			Summary: "Monograph semantic callout for NOTE, WARNING and IMPORTANT alerts.",
+			Params: []paramSpec{
+				{Name: "kind", Type: "NOTE|WARNING|IMPORTANT", Required: true, Description: "Callout severity."},
+				{Name: "body", Type: "string", Required: true, Description: "Inner HTML or text."},
+			},
+			Template: `<aside class="callout callout-{{kind}}">{{body}}</aside>`,
+		},
+		{
+			Name:    "data-table",
+			Summary: "Responsive table wrapper that preserves horizontal scroll on mobile.",
+			Params: []paramSpec{
+				{Name: "body", Type: "string", Required: true, Description: "Table markup."},
+			},
+			Template: `<div class="table-wrap"><table class="data-table">{{body}}</table></div>`,
+		},
+		{
+			Name:    "mermaid-frame",
+			Summary: "Diagram frame around a Mermaid source block.",
+			Params: []paramSpec{
+				{Name: "source", Type: "string", Required: true, Description: "Mermaid diagram source."},
+			},
+			Template: `<div class="mermaid-frame"><pre class="mermaid">{{source}}</pre></div>`,
+		},
+		{
+			Name:    "ascii-frame",
+			Summary: "Monospace frame for UTF-8 box drawings.",
+			Params: []paramSpec{
+				{Name: "body", Type: "string", Required: true, Description: "ASCII art."},
+			},
+			Template: `<div class="ascii-frame"><pre><code class="ascii-art">{{body}}</code></pre></div>`,
+		},
+		{
+			Name:    "study-card",
+			Summary: "Canonical scientific section container.",
+			Params: []paramSpec{
+				{Name: "title", Type: "string", Required: false, Description: "Optional section heading."},
+				{Name: "body", Type: "string", Required: true, Description: "Section body."},
+			},
+			Template: `<section class="study-card"><h2>{{title}}</h2>{{body}}</section>`,
+		},
+	}
+}
+
+// mcpServer holds the state shared by consecutive MCP frames.
+type mcpServer struct {
+	themePath string
+	out       io.Writer
+	errOut    io.Writer
+}
+
+// runMCP implements `portal mcp`: a JSON-RPC 2.0 loop over stdin and stdout.
+func runMCP(args []string, in io.Reader, stdout, stderr io.Writer) int {
+	flags := newFlagSet("mcp", stderr)
+	themePath := flags.String("theme", defaultThemePath, "portal.theme.json the tools read and write")
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "Usage: portal mcp [flags]\n\nFlags:\n")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	server := &mcpServer{themePath: *themePath, out: stdout, errOut: stderr}
+	return server.serve(in)
+}
+
+// serve reads newline-delimited frames until stdin closes.
+func (s *mcpServer) serve(in io.Reader) int {
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		if !s.handleFrame([]byte(line)) {
+			return exitFail
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintf(s.errOut, "portal mcp: %v\n", err)
+		return exitFail
+	}
+	return exitOK
+}
+
+// handleFrame decodes one frame, answers it when it carries an id, and reports
+// whether the stream may continue.
+func (s *mcpServer) handleFrame(raw []byte) bool {
+	var request rpcRequest
+	if err := json.Unmarshal(raw, &request); err != nil {
+		s.write(rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error: " + err.Error()}})
+		return true
+	}
+
+	isNotification := len(request.ID) == 0 || string(request.ID) == "null"
+	if isNotification {
+		// notifications/initialized and cancelled take no reply.
+		return true
+	}
+
+	result, rpcErr := s.dispatch(request)
+	response := rpcResponse{JSONRPC: "2.0", ID: request.ID, Result: result, Error: rpcErr}
+	s.write(response)
+	return true
+}
+
+// dispatch routes a request to its handler.
+func (s *mcpServer) dispatch(request rpcRequest) (any, *rpcError) {
+	switch request.Method {
+	case "initialize":
+		return map[string]any{
+			"protocolVersion": "2024-11-05",
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "portal", "version": Version},
+		}, nil
+
+	case "ping":
+		return map[string]any{}, nil
+
+	case "tools/list":
+		tools := make([]map[string]any, 0, 5)
+		for _, component := range componentCatalog() {
+			tools = append(tools, map[string]any{
+				"name":        toolName(component.Name),
+				"description": component.Summary,
+			})
+		}
+		tools = append(tools,
+			map[string]any{"name": "list_components", "description": "List the embedded portal components."},
+			map[string]any{"name": "get_theme", "description": "Return the active portal theme JSON."},
+			map[string]any{"name": "set_theme", "description": "Set the density preset in portal.theme.json."},
+		)
+		return map[string]any{"tools": tools}, nil
+
+	case "tools/call":
+		return s.callTool(request.Params)
+
+	default:
+		return nil, &rpcError{Code: -32601, Message: "method not found: " + request.Method}
+	}
+}
+
+// toolName is the MCP tool that renders one component.
+func toolName(component string) string { return "render_" + strings.ReplaceAll(component, "-", "_") }
+
+// callParams is the tools/call payload.
+type callParams struct {
+	Name      string            `json:"name"`
+	Arguments map[string]string `json:"arguments"`
+}
+
+// callTool executes a tools/call request.
+func (s *mcpServer) callTool(raw json.RawMessage) (any, *rpcError) {
+	var params callParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return nil, &rpcError{Code: -32602, Message: "invalid params: " + err.Error()}
+	}
+	if params.Arguments == nil {
+		params.Arguments = map[string]string{}
+	}
+
+	switch params.Name {
+	case "list_components":
+		names := make([]string, 0, len(componentCatalog()))
+		for _, component := range componentCatalog() {
+			names = append(names, component.Name)
+		}
+		return textResult(strings.Join(names, "\n")), nil
+
+	case "get_theme":
+		theme, found, err := loadTheme(s.themePath)
+		if err != nil {
+			return nil, &rpcError{Code: -32603, Message: err.Error()}
+		}
+		raw, err := json.MarshalIndent(theme, "", "  ")
+		if err != nil {
+			return nil, &rpcError{Code: -32603, Message: err.Error()}
+		}
+		source := s.themePath
+		if !found {
+			source = s.themePath + " (built-in default)"
+		}
+		return textResult(source + "\n" + string(raw)), nil
+
+	case "set_theme":
+		theme, _, err := loadTheme(s.themePath)
+		if err != nil {
+			return nil, &rpcError{Code: -32603, Message: err.Error()}
+		}
+		density := params.Arguments["density"]
+		if density == "" {
+			return nil, &rpcError{Code: -32602, Message: "set_theme needs a density argument"}
+		}
+		if _, ok := theme.SpacingScale.Options[density]; !ok {
+			return nil, &rpcError{Code: -32602, Message: "unknown density " + density}
+		}
+		theme.Density = density
+		theme.SpacingScale.Choice = density
+		if err := theme.WriteFile(s.themePath); err != nil {
+			return nil, &rpcError{Code: -32603, Message: err.Error()}
+		}
+		return textResult("density set to " + density), nil
+
+	case "get_component_spec", "render_component":
+		component, ok := findComponent(params.Arguments["component"])
+		if !ok {
+			component, ok = findComponent(strings.TrimPrefix(params.Name, "render_"))
+		}
+		if !ok {
+			return nil, &rpcError{Code: -32602, Message: "unknown component"}
+		}
+		if params.Name == "get_component_spec" {
+			raw, err := json.MarshalIndent(component, "", "  ")
+			if err != nil {
+				return nil, &rpcError{Code: -32603, Message: err.Error()}
+			}
+			return textResult(string(raw)), nil
+		}
+		return textResult(renderComponent(component, params.Arguments)), nil
+	}
+
+	// render_<component> tools.
+	component, ok := findComponent(strings.TrimPrefix(params.Name, "render_"))
+	if !ok {
+		return nil, &rpcError{Code: -32602, Message: "unknown tool " + params.Name}
+	}
+	return textResult(renderComponent(component, params.Arguments)), nil
+}
+
+// textResult wraps text in the MCP content envelope.
+func textResult(text string) map[string]any {
+	return map[string]any{
+		"content": []map[string]any{{"type": "text", "text": text}},
+	}
+}
+
+// findComponent looks a component up by name or by underscore spelling.
+func findComponent(name string) (componentSpec, bool) {
+	name = strings.ReplaceAll(name, "_", "-")
+	for _, component := range componentCatalog() {
+		if component.Name == name {
+			return component, true
+		}
+	}
+	return componentSpec{}, false
+}
+
+// renderComponent fills a component template from arguments. Substituted values
+// are the caller's markup and pass through unescaped, matching the vault's
+// inline-paste purpose.
+func renderComponent(component componentSpec, arguments map[string]string) string {
+	out := component.Template
+	for _, param := range component.Params {
+		value := arguments[param.Name]
+		if value == "" {
+			value = arguments[strings.ReplaceAll(param.Name, "-", "_")]
+		}
+		if param.Name == "kind" {
+			value = strings.ToLower(value)
+		}
+		out = strings.ReplaceAll(out, "{{"+param.Name+"}}", value)
+	}
+	return out
+}
+
+// write emits one response frame.
+func (s *mcpServer) write(response rpcResponse) {
+	encoder := json.NewEncoder(s.out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(response); err != nil {
+		fmt.Fprintf(s.errOut, "portal mcp: write response: %v\n", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// doctor
+// ---------------------------------------------------------------------------
+
+// check is one doctor finding.
+type check struct {
+	Name   string
+	Status string // ok, warn, fail
+	Detail string
+}
+
+// runDoctor implements `portal doctor`.
+func runDoctor(args []string, stdout, stderr io.Writer) int {
+	flags := newFlagSet("doctor", stderr)
+	themePath := flags.String("theme", defaultThemePath, "portal.theme.json to validate")
+	output := flags.String("output", "./portal", "output directory to probe")
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "Usage: portal doctor [flags]\n\nFlags:\n")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	checks := []check{{Name: "binary", Status: "ok", Detail: "portal " + Version}}
+	failed := false
+
+	sources, err := discoverMarkdown(".", *output)
+	switch {
+	case err != nil:
+		checks = append(checks, check{"markdown", "fail", err.Error()})
+		failed = true
+	case len(sources) == 0:
+		checks = append(checks, check{"markdown", "warn", "no .md files in the working directory"})
+	default:
+		checks = append(checks, check{"markdown", "ok", fmt.Sprintf("%d .md file(s)", len(sources))})
+	}
+
+	theme, found, err := loadTheme(*themePath)
+	switch {
+	case err != nil:
+		checks = append(checks, check{"theme", "fail", err.Error()})
+		failed = true
+	case !found:
+		checks = append(checks, check{"theme", "warn", *themePath + " missing, built-in " + theme.Theme + " used"})
+	default:
+		checks = append(checks, check{"theme", "ok", fmt.Sprintf("%s, density %s", *themePath, theme.Density)})
+	}
+
+	components := componentCatalog()
+	if len(components) == 0 {
+		checks = append(checks, check{"components", "fail", "embedded component vault is empty"})
+		failed = true
+	} else {
+		checks = append(checks, check{"components", "ok", fmt.Sprintf("%d component(s)", len(components))})
+	}
+
+	if err := probeWritable(*output); err != nil {
+		checks = append(checks, check{"output", "fail", err.Error()})
+		failed = true
+	} else {
+		checks = append(checks, check{"output", "ok", *output + " writable"})
+	}
+
+	for _, finding := range checks {
+		fmt.Fprintf(stdout, "[%s] %-12s %s\n", finding.Status, finding.Name, finding.Detail)
+	}
+	if failed {
+		fmt.Fprintln(stderr, "portal doctor: environment cannot build a portal")
+		return exitFail
+	}
+	return exitOK
+}
+
+// probeWritable creates and removes a probe file inside dir, leaving no trace.
+func probeWritable(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	file, err := os.CreateTemp(dir, ".doctor-*")
+	if err != nil {
+		return fmt.Errorf("%s is not writable: %w", dir, err)
+	}
+	name := file.Name()
+	file.Close()
+	return os.Remove(name)
+}
