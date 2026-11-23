@@ -518,9 +518,24 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 		goldmark.WithRendererOptions(gmhtml.WithUnsafe()),
 	)
 
-	sources, err := discoverMarkdown(source, opts.Output)
-	if err != nil {
-		return 0, err
+	var sources []string
+	cfgPath := filepath.Join(opts.Source, opts.Config)
+	if _, err := os.Stat(cfgPath); err == nil {
+		if pcfg, err := parsePortalYAML(cfgPath); err == nil && len(pcfg.Studies) > 0 {
+			for _, study := range pcfg.Studies {
+				targetPath := filepath.Join(opts.Source, study)
+				if _, sErr := os.Stat(targetPath); sErr == nil {
+					sources = append(sources, targetPath)
+				}
+			}
+		}
+	}
+	if len(sources) == 0 {
+		var err error
+		sources, err = discoverMarkdown(source, opts.Output)
+		if err != nil {
+			return 0, err
+		}
 	}
 	if len(sources) == 0 {
 		return 0, fmt.Errorf("no Markdown files found under %s", opts.Source)
@@ -653,10 +668,42 @@ func copyAsset(from, to string) error {
 	return nil
 }
 
+// PortalConfig models the optional portal.yaml study manifest.
+type PortalConfig struct {
+	Title   string   `json:"title"`
+	Studies []string `json:"studies"`
+}
+
+func parsePortalYAML(path string) (*PortalConfig, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &PortalConfig{}
+	lines := strings.Split(string(raw), "\n")
+	inStudies := false
+	for _, l := range lines {
+		trimmed := strings.TrimSpace(l)
+		if strings.HasPrefix(trimmed, "title:") {
+			cfg.Title = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "title:")), `"'`)
+		} else if strings.HasPrefix(trimmed, "studies:") {
+			inStudies = true
+		} else if inStudies {
+			if strings.HasPrefix(trimmed, "- ") {
+				item := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")), `"'`)
+				cfg.Studies = append(cfg.Studies, item)
+			} else if strings.HasSuffix(trimmed, ":") {
+				inStudies = false
+			}
+		}
+	}
+	return cfg, nil
+}
+
 // discoverMarkdown returns every Markdown file under root, skipping version
 // control, dependency and output directories.
 func discoverMarkdown(root, output string) ([]string, error) {
-	skip := map[string]bool{".git": true, "node_modules": true, ".scratch": true}
+	skip := map[string]bool{".git": true, "node_modules": true, ".scratch": true, "archive": true}
 	absOutput, _ := filepath.Abs(output)
 
 	var found []string
@@ -922,7 +969,7 @@ const shellTemplate = `<!doctype html>
           </h1>
         </header>
 
-        <article class="markdown-body w-full max-w-[78ch] flex flex-col gap-gutter-sm text-light-on-surface dark:text-dark-on-surface">
+        <article class="markdown-body w-full flex flex-col gap-gutter-sm text-light-on-surface dark:text-dark-on-surface">
           {{.Body}}
         </article>
       </div>
