@@ -917,9 +917,27 @@ func serveHandler(dir string) http.Handler {
 }
 
 // runServe implements `portal serve`.
+
+// defaultServeAddr returns the Tailscale IPv4 address with :8080 if available,
+// falling back to ":8080".
+func defaultServeAddr() string {
+	if iface, err := net.InterfaceByName("tailscale0"); err == nil {
+		if addrs, err := iface.Addrs(); err == nil {
+			for _, a := range addrs {
+				if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
+					if ip4 := ipnet.IP.To4(); ip4 != nil {
+						return net.JoinHostPort(ip4.String(), "8080")
+					}
+				}
+			}
+		}
+	}
+	return ":8080"
+}
+
 func runServe(args []string, stdout, stderr io.Writer) int {
 	flags := newFlagSet("serve", stderr)
-	addr := flags.String("addr", ":8080", "listen address")
+	addr := flags.String("addr", defaultServeAddr(), "listen address")
 	dir := flags.String("dir", "./portal", "directory holding the compiled portal")
 	flags.Usage = func() {
 		fmt.Fprintf(flags.Output(), "Usage: portal serve [flags]\n\nFlags:\n")
