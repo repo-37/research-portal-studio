@@ -1,8 +1,4 @@
 #!/bin/sh
-#
-# Post-merge hook: automated worktree & redundant branch cleanup
-# Runs after any merge into main / master.
-#
 set -u
 
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
@@ -17,30 +13,30 @@ esac
 git fetch --prune --quiet origin 2>/dev/null || true
 
 # 2. Inspect linked worktrees
-git worktree list --porcelain | awk '
-  /^worktree / { wt = substr($0, 10) }
-  /^branch refs\/heads\// {
-    br = substr($0, 20)
-    print wt " " br
-  }
-' | while read -r wt br; do
-  [ -z "$wt" ] && continue
-  [ "$wt" = "$ROOT" ] && continue
-  [ "$br" = "main" ] || [ "$br" = "master" ] && continue
-
-  # Verify if the branch is merged into current HEAD
-  if git merge-base --is-ancestor "$br" HEAD 2>/dev/null; then
-    # Clean worktree check
-    if git -C "$wt" status --porcelain 2>/dev/null | grep -q .; then
-      # If dirty but merged, force remove to clean up build/test artifacts
-      git worktree remove --force "$wt" 2>/dev/null && echo "[post-merge] force-removed merged worktree: $wt" || true
-    else
-      git worktree remove "$wt" 2>/dev/null && echo "[post-merge] removed merged worktree: $wt" || true
-    fi
-    git branch -d "$br" 2>/dev/null || git branch -D "$br" 2>/dev/null || true
-  fi
+wt=""
+br=""
+git worktree list --porcelain | while IFS= read -r line; do
+  case "$line" in
+    "worktree "*)
+      wt="${line#worktree }"
+      ;;
+    "branch refs/heads/"*)
+      br="${line#branch refs/heads/}"
+      if [ -n "$wt" ] && [ -n "$br" ] && [ "$wt" != "$ROOT" ] && [ "$br" != "main" ] && [ "$br" != "master" ]; then
+        if git merge-base --is-ancestor "$br" HEAD 2>/dev/null; then
+          git worktree remove --force "$wt" 2>/dev/null && echo "[post-merge] removed merged worktree: $wt" || true
+          git branch -d "$br" 2>/dev/null || git branch -D "$br" 2>/dev/null || true
+        fi
+      fi
+      wt=""
+      br=""
+      ;;
+    "")
+      wt=""
+      br=""
+      ;;
+  esac
 done
 
-# 3. Prune git administrative pointers
 git worktree prune 2>/dev/null || true
 exit 0
