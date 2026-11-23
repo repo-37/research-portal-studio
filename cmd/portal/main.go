@@ -454,12 +454,21 @@ type buildOptions struct {
 }
 
 // doc is one discovered Markdown source and its compiled target.
+type headingItem struct {
+	Level  int
+	Title  string
+	Anchor string
+}
+
 type doc struct {
 	SourcePath string
 	Target     string
 	Title      string
+	Category   string
 	Body       string
 	IsIndex    bool
+	Headings   []headingItem
+	Meta       map[string]string
 }
 
 // runBuild implements `portal build`.
@@ -547,13 +556,15 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("read %s: %w", path, err)
 		}
-		body, title := splitFrontmatter(string(raw))
+		body, title, meta := splitFrontmatterWithMeta(string(raw))
 		if title == "" {
 			title = headingTitle(body)
 		}
 		if title == "" {
 			title = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		}
+
+		headings := extractHeadings(body)
 
 		var rendered strings.Builder
 		if err := renderer.Convert([]byte(body), &rendered); err != nil {
@@ -565,12 +576,29 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 			return 0, err
 		}
 		target := targetName(rel)
+
+		// Determine Category / Track
+		category := "General"
+		relParts := strings.Split(filepath.ToSlash(rel), "/")
+		if len(relParts) > 1 {
+			category = relParts[0]
+			category = strings.ReplaceAll(category, "_", " ")
+		}
+		if c, ok := meta["category"]; ok && c != "" {
+			category = c
+		} else if k, ok := meta["kicker"]; ok && k != "" {
+			category = k
+		}
+
 		docs = append(docs, doc{
 			SourcePath: path,
 			Target:     target,
 			Title:      title,
+			Category:   category,
 			Body:       normalizeLinks(rendered.String()),
 			IsIndex:    target == "index.html",
+			Headings:   headings,
+			Meta:       meta,
 		})
 	}
 
@@ -605,16 +633,23 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 			}
 			body += renderStepper(prevDoc, nextDoc)
 		}
+		kicker := page.Category
+		if k, ok := page.Meta["kicker"]; ok && k != "" {
+			kicker = k
+		}
 		payload := shellData{
-			Title:     page.Title,
-			SiteTitle: "Research Portal Studio",
-			BrandTag:  "RESEARCH",
-			Density:   theme.Density,
-			Nav:       buildNav(docs, page.Target),
-			Body:      body,
-			ThemeCSS:  themeCSS,
-			BaseCSS:   baseCSS,
-			Active:    page.Target,
+			Title:       page.Title,
+			SiteTitle:   "Research Portal Studio",
+			BrandTag:    "RESEARCH",
+			Density:     theme.Density,
+			Nav:         buildNav(docs, &page),
+			Inspector:   buildInspector(page),
+			Body:        body,
+			ThemeCSS:    themeCSS,
+			BaseCSS:     baseCSS,
+			Active:      page.Target,
+			Kicker:      kicker,
+			HasHeadings: len(page.Headings) > 0,
 		}
 		path := filepath.Join(opts.Output, page.Target)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -763,6 +798,62 @@ func splitFrontmatter(raw string) (body, title string) {
 }
 
 // headingTitle returns the text of the first level-one heading.
+
+// extractHeadings collects H2 headings from Markdown body for the On This Page TOC.
+func extractHeadings(rawBody string) []headingItem {
+	var items []headingItem
+	inCodeBlock := false
+	for _, line := range strings.Split(rawBody, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") {
+			inCodeBlock = !inCodeBlock
+			continue
+		}
+		if inCodeBlock {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "## ") {
+			title := strings.TrimSpace(strings.TrimPrefix(trimmed, "## "))
+			if title != "" {
+				anchor := slugify(title)
+				items = append(items, headingItem{Level: 2, Title: title, Anchor: anchor})
+			}
+		}
+	}
+	return items
+}
+
+// splitFrontmatterWithMeta returns body, title, and all key-value pairs.
+func splitFrontmatterWithMeta(raw string) (body, title string, meta map[string]string) {
+	meta = make(map[string]string)
+	trimmed := strings.TrimPrefix(raw, "\ufeff")
+	if !strings.HasPrefix(trimmed, "---\n") && !strings.HasPrefix(trimmed, "---\r\n") {
+		return trimmed, "", meta
+	}
+	rest := trimmed[strings.Index(trimmed, "\n")+1:]
+	end := strings.Index(rest, "\n---")
+	if end < 0 {
+		return trimmed, "", meta
+	}
+	header := rest[:end]
+	body = rest[end+len("\n---"):]
+	body = strings.TrimPrefix(body, "\r")
+	body = strings.TrimPrefix(body, "\n")
+	for _, line := range strings.Split(header, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		k := strings.TrimSpace(key)
+		v := strings.Trim(strings.TrimSpace(value), `"'`)
+		meta[k] = v
+		if strings.EqualFold(k, "title") {
+			title = v
+		}
+	}
+	return body, title, meta
+}
+
 func headingTitle(body string) string {
 	for _, line := range strings.Split(body, "\n") {
 		line = strings.TrimSpace(line)
@@ -829,15 +920,18 @@ func normalizeLinks(rendered string) string {
 
 // shellData feeds shellTemplate.
 type shellData struct {
-	Title     string
-	SiteTitle string
-	BrandTag  string
-	Density   string
-	Nav       string
-	Body      string
-	ThemeCSS  string
-	BaseCSS   string
-	Active    string
+	Title       string
+	SiteTitle   string
+	BrandTag    string
+	Density     string
+	Nav         string
+	Inspector   string
+	Body        string
+	ThemeCSS    string
+	BaseCSS     string
+	Active      string
+	Kicker      string
+	HasHeadings bool
 }
 
 // buildNav renders the sidebar link list with the current page marked.
@@ -865,25 +959,120 @@ func renderStepper(prev, next *doc) string {
 	return b.String()
 }
 
-func buildNav(docs []doc, active string) string {
+
+// buildNav generates the 4-tier Monograph left navigation rail.
+func buildNav(docs []doc, current *doc) string {
 	var b strings.Builder
+
+	b.WriteString(`<section><h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">Overview</h2>`)
 	b.WriteString(`<ul class="nav-list">`)
-	for _, page := range docs {
-		activeAttr := ""
-		class := "flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded text-label-lg font-body transition-colors text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
-		if active == page.Target {
-			activeAttr = ` class="is-active"`
-			class = "is-active flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded text-label-lg font-body transition-colors bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-[3px] border-l-light-primary dark:border-l-dark-primary"
-		}
-		if activeAttr != "" {
-			fmt.Fprintf(&b, `<li><a href="%s"%s data-nav-class="%s">%s</a></li>`,
-				page.Target, activeAttr, class, template.HTMLEscapeString(page.Title))
-		} else {
-			fmt.Fprintf(&b, `<li><a href="%s" class="%s">%s</a></li>`,
-				page.Target, class, template.HTMLEscapeString(page.Title))
+	for _, d := range docs {
+		if d.IsIndex {
+			activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
+			activeAttr := ""
+			statusDot := "○"
+			if current != nil && current.Target == d.Target {
+				activeAttr = ` class="is-active"`
+				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-[3px] border-l-light-primary dark:border-l-dark-primary"
+				statusDot = "●"
+			}
+			fmt.Fprintf(&b, `<li><a href="%s"%s class="flex items-center justify-between gap-gutter-xs px-gutter-sm py-1 rounded text-label-md font-body transition-colors %s"><span class="truncate">%s</span><span class="font-mono text-[10px] opacity-70">%s</span></a></li>`,
+				d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title), statusDot)
 		}
 	}
-	b.WriteString(`</ul>`)
+	b.WriteString(`</ul></section>`)
+
+	// Tier 1: Project Graph Tree (Grouped by Category/Track)
+	categories := make(map[string][]doc)
+	var catOrder []string
+	for _, d := range docs {
+		if d.IsIndex {
+			continue
+		}
+		cat := d.Category
+		if len(categories[cat]) == 0 {
+			catOrder = append(catOrder, cat)
+		}
+		categories[cat] = append(categories[cat], d)
+	}
+
+	b.WriteString(`<section><h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">Project Graph Tracks</h2>`)
+	b.WriteString(`<ul class="flex flex-col gap-gutter-xs">`)
+	for _, cat := range catOrder {
+		catDocs := categories[cat]
+		isCurrentCat := current != nil && current.Category == cat
+		icon := "▸"
+		if isCurrentCat {
+			icon = "▾"
+		}
+		fmt.Fprintf(&b, `<li><div class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded text-label-lg font-semibold text-light-on-surface dark:text-dark-on-surface"><span class="flex items-center gap-gutter-xs"><span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">%s</span><span>%s</span></span><span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline font-normal">%d</span></div>`,
+			icon, template.HTMLEscapeString(cat), len(catDocs))
+		if isCurrentCat || len(catOrder) <= 3 {
+			b.WriteString(`<ul class="mt-gutter-xs pl-gutter-sm flex flex-col gap-gutter-xs border-l border-light-outline-variant dark:border-dark-outline-variant ml-gutter-sm">`)
+			for _, d := range catDocs {
+				activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
+				activeAttr := ""
+				statusDot := "○"
+				if current != nil && current.Target == d.Target {
+					activeAttr = ` class="is-active"`
+					activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-[3px] border-l-light-primary dark:border-l-dark-primary"
+					statusDot = "●"
+				}
+				fmt.Fprintf(&b, `<li><a href="%s"%s class="flex items-center justify-between gap-gutter-xs px-gutter-sm py-0.5 rounded text-label-sm font-body transition-colors %s"><span class="truncate">%s</span><span class="font-mono text-[10px] opacity-70">%s</span></a></li>`,
+					d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title), statusDot)
+			}
+			b.WriteString(`</ul>`)
+		}
+		b.WriteString(`</li>`)
+	}
+	b.WriteString(`</ul></section>`)
+
+	// Tier 2: In-Page Table of Contents (On This Page)
+	if current != nil && len(current.Headings) > 0 {
+		b.WriteString(`<section class="border-t border-light-outline-variant dark:border-dark-outline-variant pt-gutter-md mt-gutter-md">`)
+		b.WriteString(`<h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">On This Page</h2>`)
+		b.WriteString(`<ul class="flex flex-col gap-gutter-xs border-l border-light-outline-variant dark:border-dark-outline-variant ml-gutter-xs pl-gutter-sm">`)
+		for _, h := range current.Headings {
+			fmt.Fprintf(&b, `<li><a href="#%s" class="block py-0.5 font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors truncate">%s</a></li>`,
+				h.Anchor, template.HTMLEscapeString(h.Title))
+		}
+		b.WriteString(`</ul></section>`)
+	}
+
+	return b.String()
+}
+
+// buildInspector synthesizes Zone 3 (Right Inspector Rail) from document metadata.
+func buildInspector(d doc) string {
+	var b strings.Builder
+	b.WriteString(`<section class="flex flex-col gap-gutter-md">`)
+	b.WriteString(`<h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline px-gutter-xs">Artifact Inspector</h2>`)
+	
+	b.WriteString(`<div class="border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low rounded p-gutter-md flex flex-col gap-gutter-sm text-body-md">`)
+	fmt.Fprintf(&b, `<div class="flex flex-col"><span class="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-outline uppercase">Document</span><span class="font-medium text-light-on-surface dark:text-dark-on-surface truncate">%s</span></div>`, template.HTMLEscapeString(d.Title))
+	fmt.Fprintf(&b, `<div class="flex flex-col"><span class="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-outline uppercase">Track</span><span class="text-light-on-surface dark:text-dark-on-surface">%s</span></div>`, template.HTMLEscapeString(d.Category))
+	
+	status := "Published"
+	if s, ok := d.Meta["status"]; ok && s != "" {
+		status = s
+	}
+	fmt.Fprintf(&b, `<div class="flex items-center justify-between"><span class="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-outline uppercase">Status</span><span class="font-mono text-label-sm font-semibold px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface">%s</span></div>`, template.HTMLEscapeString(status))
+	
+	if author, ok := d.Meta["author"]; ok && author != "" {
+		fmt.Fprintf(&b, `<div class="flex flex-col"><span class="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-outline uppercase">Author</span><span class="text-light-on-surface dark:text-dark-on-surface">%s</span></div>`, template.HTMLEscapeString(author))
+	}
+	if model, ok := d.Meta["model"]; ok && model != "" {
+		fmt.Fprintf(&b, `<div class="flex flex-col"><span class="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-outline uppercase">Target Model</span><span class="font-mono text-label-sm text-light-on-surface dark:text-dark-on-surface">%s</span></div>`, template.HTMLEscapeString(model))
+	}
+	b.WriteString(`</div>`)
+
+	b.WriteString(`<div class="border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low rounded p-gutter-md flex flex-col gap-gutter-xs font-mono text-[11px] text-light-on-surface-variant dark:text-dark-outline">`)
+	b.WriteString(`<span>REPRODUCIBILITY CONTRACT</span>`)
+	b.WriteString(`<span class="text-light-on-surface dark:text-dark-on-surface">● Deterministic Build</span>`)
+	b.WriteString(`<span>Runtime: Single Binary</span>`)
+	b.WriteString(`</div>`)
+
+	b.WriteString(`</section>`)
 	return b.String()
 }
 
@@ -936,23 +1125,24 @@ const shellTemplate = `<!doctype html>
     </div>
 
     <div class="flex items-center gap-gutter-sm shrink-0">
+      <button id="cmdk-trigger" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors">
+        <span class="material-symbols-outlined text-[15px]">search</span>
+        <span class="font-label text-label-sm hidden sm:inline">Search studies</span>
+        <kbd class="font-mono text-mono-sm px-1 py-0.5 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-outline">⌘K</kbd>
+      </button>
+
       <button id="theme-toggle" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-7 h-7 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors">
         <span class="material-symbols-outlined text-[16px]">dark_mode</span>
       </button>
     </div>
   </header>
 
-  <!-- 2-ZONE BODY SHELL -->
+  <!-- 3-ZONE BODY SHELL -->
   <div class="flex-1 flex items-stretch">
 
-    <!-- LEFT RAIL (216px, collapsible) -->
-    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[216px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-lg">
-      <section>
-        <h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">
-          Studies & Notes
-        </h2>
-        {{.Nav}}
-      </section>
+    <!-- LEFT RAIL (240px, collapsible) -->
+    <aside id="left-rail" aria-label="Navigation Rail" class="hidden lg:flex flex-col w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-lg overflow-y-auto">
+      {{.Nav}}
       <footer class="mt-auto pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline flex items-center gap-gutter-xs">
         <span class="inline-block w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span>
         <span>{{.BrandTag}}</span>
@@ -964,7 +1154,7 @@ const shellTemplate = `<!doctype html>
       <div class="max-w-[1200px] mx-auto flex flex-col gap-6">
         <header class="w-full flex flex-col gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
           <div class="flex items-center gap-gutter-sm">
-            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline uppercase tracking-wider">Research Study</span>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline uppercase tracking-wider">{{.Kicker}}</span>
           </div>
           <h1 class="font-headline text-display-lg text-light-on-surface dark:text-dark-on-surface">
             {{.Title}}
@@ -976,6 +1166,11 @@ const shellTemplate = `<!doctype html>
         </article>
       </div>
     </main>
+
+    <!-- RIGHT RAIL: INSPECTOR (260px) -->
+    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg overflow-y-auto">
+      {{.Inspector}}
+    </aside>
 
   </div>
 
