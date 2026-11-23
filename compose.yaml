@@ -1,0 +1,76 @@
+# research-portal-studio — local orchestration.
+#
+# Default: `docker compose up --build` serves the compiled portal on
+# http://localhost:8080 from the scratch image built by ./Dockerfile.
+#
+# The image has no shell, so no service defines a `healthcheck` with
+# CMD-SHELL: readiness is the HTTP 200 on `/`, which the CI smoke test asserts.
+
+name: research-portal-studio
+
+services:
+  portal:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${PORTAL_VERSION:-local}
+        REVISION: ${PORTAL_REVISION:-unknown}
+    image: research-portal-studio:${PORTAL_VERSION:-local}
+    command: ["serve", "--addr", ":8080", "--dir", "/site"]
+    ports:
+      - "${PORTAL_PORT:-8080}:8080"
+    environment:
+      PORTAL_ADDR: ":8080"
+      PORTAL_SITE: "/site"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  # Live view of a site compiled on the host: `docker compose --profile dev up`
+  # mounts ./dist-portal read-only over /site to skip an image rebuild per edit.
+  preview:
+    profiles: ["dev"]
+    image: research-portal-studio:${PORTAL_VERSION:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${PORTAL_VERSION:-local}
+        REVISION: ${PORTAL_REVISION:-unknown}
+    command: ["serve", "--addr", ":8080", "--dir", "/site"]
+    ports:
+      - "${PORTAL_PREVIEW_PORT:-8081}:8080"
+    volumes:
+      - ./dist-portal:/site:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # Stdio MCP endpoint for agent clients:
+  #   docker compose --profile mcp run --rm -T mcp
+  mcp:
+    profiles: ["mcp"]
+    image: research-portal-studio:${PORTAL_VERSION:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${PORTAL_VERSION:-local}
+        REVISION: ${PORTAL_REVISION:-unknown}
+    command: ["mcp"]
+    stdin_open: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
