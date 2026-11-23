@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+# Post-merge hook: automated worktree & redundant branch cleanup
+# Runs after any merge into main / master.
+#
+set -u
+
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+CURRENT=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+
+case "$CURRENT" in
+  main|master) ;;
+  *) exit 0 ;;
+esac
+
+# 1. Prune remote tracking references
+git fetch --prune --quiet origin 2>/dev/null || true
+
+# 2. Inspect linked worktrees
+git worktree list --porcelain | awk '
+  /^worktree / { wt = substr($0, 10) }
+  /^branch refs\/heads\// {
+    br = substr($0, 20)
+    print wt " " br
+  }
+' | while read -r wt br; do
+  [ -z "$wt" ] && continue
+  [ "$wt" = "$ROOT" ] && continue
+  [ "$br" = "main" ] || [ "$br" = "master" ] && continue
+
+  # Verify if the branch is merged into current HEAD
+  if git merge-base --is-ancestor "$br" HEAD 2>/dev/null; then
+    # Clean worktree check
+    if git -C "$wt" status --porcelain 2>/dev/null | grep -q .; then
+      # If dirty but merged, force remove to clean up build/test artifacts
+      git worktree remove --force "$wt" 2>/dev/null && echo "[post-merge] force-removed merged worktree: $wt" || true
+    else
+      git worktree remove "$wt" 2>/dev/null && echo "[post-merge] removed merged worktree: $wt" || true
+    fi
+    git branch -d "$br" 2>/dev/null || git branch -D "$br" 2>/dev/null || true
+  fi
+done
+
+# 3. Prune git administrative pointers
+git worktree prune 2>/dev/null || true
+exit 0
