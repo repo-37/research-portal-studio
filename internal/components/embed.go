@@ -30,7 +30,7 @@ import (
 // vault is the component vault. Every name listed is part of the binary at
 // link time, so a missing file is a build failure rather than a runtime one.
 //
-//go:embed theme.json thesis_card.html metric_delta.html shell_3_zone.html
+//go:embed theme.json thesis_card.html metric_delta.html shell_3_zone.html dashboard_grid.html project_hero.html mobile_sheet.html
 var vault embed.FS
 
 // ThemeFile is the vault member holding the theme document.
@@ -102,6 +102,41 @@ var catalog = []Component{
 			{Name: "inspector", Markup: true, Description: "Optional right zone: outline, sources, metadata."},
 			{Name: "kicker", Description: "Optional eyebrow above the title, e.g. the study series."},
 			{Name: "tokens", Markup: true, Description: "Optional :root custom property block synthesized from the theme."},
+		},
+	},
+	{
+		Name:    "dashboard-grid",
+		File:    "dashboard_grid.html",
+		Summary: "High-density multi-lane research dashboard grid for portfolio overviews.",
+		Params: []Param{
+			{Name: "title", Required: true, Description: "Dashboard main headline."},
+			{Name: "kicker", Required: true, Description: "Eyebrow tag or lab identifier."},
+			{Name: "content", Required: true, Markup: true, Description: "Multi-lane research cards and study lists."},
+			{Name: "lead", Description: "Optional subheader narrative."},
+			{Name: "metrics", Markup: true, Description: "Optional key metric strip markup."},
+		},
+	},
+	{
+		Name:    "project-hero",
+		File:    "project_hero.html",
+		Summary: "Project overview cover banner with status, version, and author metadata.",
+		Params: []Param{
+			{Name: "title", Required: true, Description: "Project or study title."},
+			{Name: "category", Required: true, Description: "Domain badge or track name."},
+			{Name: "lead", Required: true, Description: "Lead abstract summary."},
+			{Name: "status", Required: true, Description: "Current lifecycle state (e.g., Active, Complete)."},
+			{Name: "version", Description: "Optional version or release tag."},
+			{Name: "author", Description: "Optional primary author or lab team."},
+		},
+	},
+	{
+		Name:    "mobile-sheet",
+		File:    "mobile_sheet.html",
+		Summary: "Responsive slide-up bottom sheet drawer for mobile viewports.",
+		Params: []Param{
+			{Name: "id", Required: true, Description: "DOM element id for JavaScript toggling."},
+			{Name: "title", Required: true, Description: "Drawer header title."},
+			{Name: "content", Required: true, Markup: true, Description: "Drawer body contents."},
 		},
 	},
 }

@@ -1,0 +1,11 @@
+<div class="dashboard-grid" aria-label="Research Dashboard">
+  <header class="dashboard-header">
+    <div class="dashboard-eyebrow">{{kicker}}</div>
+    <h1 class="dashboard-title">{{title}}</h1>
+    {{?lead}}<p class="dashboard-lead">{{lead}}</p>{{/lead}}
+  </header>
+  {{?metrics}}<section class="dashboard-metrics" aria-label="Key Metrics">{{metrics}}</section>{{/metrics}}
+  <main class="dashboard-lanes" aria-label="Research Lanes">
+{{content}}
+  </main>
+</div>

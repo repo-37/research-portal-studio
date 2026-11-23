@@ -380,6 +380,75 @@ func deepCopy(in map[string]any) map[string]any {
 func DefaultCatalog() []ComponentSpec {
 	return []ComponentSpec{
 		{
+			Name:    "thesis-card",
+			Summary: "Opens a study with its one-sentence claim and the evidence that carries it.",
+			Params: []Param{
+				{Name: "title", Type: "string", Required: true, Description: "Study title."},
+				{Name: "thesis", Type: "string", Required: true, Description: "The single claim the study defends."},
+				{Name: "evidence", Type: "string", Required: true, Description: "The measurement or source that carries the claim."},
+				{Name: "source", Type: "string", Required: false, Description: "Optional citation line."},
+			},
+			Template: `<section class="thesis-card" aria-label="Thesis"><p class="thesis-card-eyebrow">Thesis</p><h2 class="thesis-card-title">{{title}}</h2><p class="thesis-card-claim">{{thesis}}</p><p class="thesis-card-evidence">{{evidence}}</p>{{source}}</section>`,
+		},
+		{
+			Name:    "metric-delta",
+			Summary: "One measured quantity with its change and direction.",
+			Params: []Param{
+				{Name: "label", Type: "string", Required: true, Description: "What is being measured."},
+				{Name: "value", Type: "string", Required: true, Description: "The measured value, unit included."},
+				{Name: "delta", Type: "string", Required: true, Description: "The change against the reference run."},
+				{Name: "direction", Type: "up|down|flat", Required: true, Description: "Direction of the change."},
+				{Name: "context", Type: "string", Required: false, Description: "Optional reference run, baseline, or caveat."},
+			},
+			Template: `<dl class="metric-delta metric-delta-{{direction}}"><dt class="metric-delta-label">{{label}}</dt><dd class="metric-delta-value">{{value}}</dd><dd class="metric-delta-change">{{delta}}</dd><dd class="metric-delta-context">{{context}}</dd></dl>`,
+		},
+		{
+			Name:    "shell-3-zone",
+			Summary: "Three-zone reader shell: navigation, the study body, and the inspector.",
+			Params: []Param{
+				{Name: "title", Type: "string", Required: true, Description: "Study title rendered as the page heading."},
+				{Name: "content", Type: "string", Required: true, Description: "Compiled study body."},
+				{Name: "sidebar", Type: "string", Required: true, Description: "Navigation markup for the left zone."},
+				{Name: "inspector", Type: "string", Required: false, Description: "Optional right zone."},
+			},
+			Template: `<div class="shell shell-3-zone"><aside class="zone zone-sidebar">{{sidebar}}</aside><main class="zone zone-content"><h1 class="zone-title">{{title}}</h1><article class="study-body">{{content}}</article></main><aside class="zone zone-inspector">{{inspector}}</aside></div>`,
+		},
+		{
+			Name:    "dashboard-grid",
+			Summary: "High-density multi-lane research dashboard grid for portfolio overviews.",
+			Params: []Param{
+				{Name: "title", Type: "string", Required: true, Description: "Dashboard main headline."},
+				{Name: "kicker", Type: "string", Required: true, Description: "Eyebrow tag or lab identifier."},
+				{Name: "content", Type: "string", Required: true, Description: "Multi-lane research cards and study lists."},
+				{Name: "lead", Type: "string", Required: false, Description: "Optional subheader narrative."},
+				{Name: "metrics", Type: "string", Required: false, Description: "Optional key metric strip markup."},
+			},
+			Template: `<div class="dashboard-grid"><header class="dashboard-header"><div class="dashboard-eyebrow">{{kicker}}</div><h1 class="dashboard-title">{{title}}</h1><p class="dashboard-lead">{{lead}}</p></header><section class="dashboard-metrics">{{metrics}}</section><main class="dashboard-lanes">{{content}}</main></div>`,
+		},
+		{
+			Name:    "project-hero",
+			Summary: "Project overview cover banner with status, version, and author metadata.",
+			Params: []Param{
+				{Name: "title", Type: "string", Required: true, Description: "Project or study title."},
+				{Name: "category", Type: "string", Required: true, Description: "Domain badge or track name."},
+				{Name: "lead", Type: "string", Required: true, Description: "Lead abstract summary."},
+				{Name: "status", Type: "string", Required: true, Description: "Current lifecycle state."},
+				{Name: "version", Type: "string", Required: false, Description: "Optional version or release tag."},
+				{Name: "author", Type: "string", Required: false, Description: "Optional primary author or lab team."},
+			},
+			Template: `<header class="project-hero"><div class="project-hero-badge">{{category}}</div><h1 class="project-hero-title">{{title}}</h1><p class="project-hero-lead">{{lead}}</p><div class="project-hero-meta"><span>Status: {{status}}</span><span>Version: {{version}}</span><span>Author: {{author}}</span></div></header>`,
+		},
+		{
+			Name:    "mobile-sheet",
+			Summary: "Responsive slide-up bottom sheet drawer for mobile viewports.",
+			Params: []Param{
+				{Name: "id", Type: "string", Required: true, Description: "DOM element id."},
+				{Name: "title", Type: "string", Required: true, Description: "Drawer header title."},
+				{Name: "content", Type: "string", Required: true, Description: "Drawer body contents."},
+			},
+			Template: `<aside class="mobile-sheet" id="{{id}}"><div class="mobile-sheet-drawer"><h2>{{title}}</h2><div class="mobile-sheet-body">{{content}}</div></div></aside>`,
+		},
+		{
 			Name:    "callout",
 			Summary: "Monograph semantic callout for NOTE, WARNING and IMPORTANT alerts.",
 			Params: []Param{

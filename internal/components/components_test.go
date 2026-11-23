@@ -245,8 +245,8 @@ func TestCatalogMatchesVault(t *testing.T) {
 		}
 	}
 
-	if names := List(); len(names) != 3 {
-		t.Errorf("catalog holds %d components, want 3", len(names))
+	if names := List(); len(names) != 6 {
+		t.Errorf("catalog holds %d components, want 6", len(names))
 	}
 	for i := 1; i < len(List()); i++ {
 		if List()[i-1].Name >= List()[i].Name {

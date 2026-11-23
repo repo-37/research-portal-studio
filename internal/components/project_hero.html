@@ -1,0 +1,10 @@
+<header class="project-hero" aria-label="Project Overview">
+  <div class="project-hero-badge">{{category}}</div>
+  <h1 class="project-hero-title">{{title}}</h1>
+  <p class="project-hero-lead">{{lead}}</p>
+  <div class="project-hero-meta">
+    <span class="meta-item meta-status">Status: <strong>{{status}}</strong></span>
+    {{?version}}<span class="meta-item meta-version">Version: <strong>{{version}}</strong></span>{{/version}}
+    {{?author}}<span class="meta-item meta-author">Author: <strong>{{author}}</strong></span>{{/author}}
+  </div>
+</header>
