@@ -120,19 +120,75 @@
   overflow: hidden;
 }
 
-/* Collapsible Section Details & Chevron Styling */
+
+/* Radix / Monograph Consistent Design Tokens */
+:root {
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+}
+
+/* Explicit Dimensions for Fixed Micro-Icons */
+.w-3\.5, .w-3\.5 { width: 14px !important; }
+.h-3\.5, .h-3\.5 { height: 14px !important; }
+.w-4, .w-4 { width: 16px !important; }
+.h-4, .h-4 { height: 16px !important; }
+
+/* Enhanced Nav Hierarchy & Chevron Micro-Interactions */
+details.nav-group {
+  margin-bottom: 4px;
+}
 details.nav-group > summary {
-  list-style: none;
+  list-style: none !important;
+  cursor: pointer;
+  user-select: none;
 }
-details.nav-group > summary::-webkit-details-marker {
-  display: none;
+details.nav-group > summary::-webkit-details-marker,
+details.nav-group > summary::marker {
+  display: none !important;
 }
-details.nav-group[open] .nav-chevron {
-  transform: rotate(90deg);
-}
+
 .nav-chevron {
-  transition: transform 150ms ease-out;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  width: 14px !important;
+  height: 14px !important;
+  flex-shrink: 0;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center center;
+  display: inline-block !important;
+}
+
+details.nav-group[open] > summary .nav-chevron {
+  transform: rotate(90deg) !important;
+}
+
+details.nav-subgroup {
+  margin-left: 8px;
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+details.nav-subgroup > summary {
+  list-style: none !important;
+  cursor: pointer;
+  user-select: none;
+}
+details.nav-subgroup > summary::-webkit-details-marker,
+details.nav-subgroup > summary::marker {
+  display: none !important;
+}
+
+.nav-subchevron {
+  width: 12px !important;
+  height: 12px !important;
+  flex-shrink: 0;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center center;
+  display: inline-block !important;
+}
+details.nav-subgroup[open] > summary .nav-subchevron {
+  transform: rotate(90deg) !important;
 }

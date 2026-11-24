@@ -463,14 +463,15 @@ type headingItem struct {
 }
 
 type doc struct {
-	SourcePath string
-	Target     string
-	Title      string
-	Category   string
-	Body       string
-	IsIndex    bool
-	Headings   []headingItem
-	Meta       map[string]string
+	SourcePath  string
+	Target      string
+	Title       string
+	Category    string
+	Subcategory string
+	Body        string
+	IsIndex     bool
+	Headings    []headingItem
+	Meta        map[string]string
 }
 
 // runBuild implements `portal build`.
@@ -579,28 +580,41 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 		}
 		target := targetName(rel)
 
-		// Determine Category / Track
+		// Determine Category & Subcategory / Track
 		category := "General"
+		subcategory := ""
 		relParts := strings.Split(filepath.ToSlash(rel), "/")
 		if len(relParts) > 1 {
 			category = relParts[0]
 			category = strings.ReplaceAll(category, "_", " ")
+			// If file is nested deeper (e.g. A_RESOURCE_UTILIZATION/A_1_SYSTEM_COMPONENTS/file.md)
+			if len(relParts) > 2 {
+				subcategory = strings.ReplaceAll(relParts[1], "_", " ")
+			}
 		}
 		if c, ok := meta["category"]; ok && c != "" {
 			category = c
 		} else if k, ok := meta["kicker"]; ok && k != "" {
 			category = k
 		}
+		if sub, ok := meta["subcategory"]; ok && sub != "" {
+			subcategory = sub
+		}
+		// If subcategory equals category or is empty, leave empty
+		if strings.EqualFold(category, subcategory) {
+			subcategory = ""
+		}
 
 		docs = append(docs, doc{
-			SourcePath: path,
-			Target:     target,
-			Title:      title,
-			Category:   category,
-			Body:       wrapTables(normalizeLinks(rendered.String())),
-			IsIndex:    target == "index.html",
-			Headings:   headings,
-			Meta:       meta,
+			SourcePath:  path,
+			Target:      target,
+			Title:       title,
+			Category:    category,
+			Subcategory: subcategory,
+			Body:        wrapTables(normalizeLinks(rendered.String())),
+			IsIndex:     target == "index.html",
+			Headings:    headings,
+			Meta:        meta,
 		})
 	}
 
@@ -1008,7 +1022,7 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 	}
 	b.WriteString(`</ul></section>`)
 
-	// Grouped Studies
+	// Grouped Studies by Category and Subcategory
 	categories := make(map[string][]doc)
 	var catOrder []string
 	for _, d := range docs {
@@ -1036,26 +1050,77 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 			openAttr = " open"
 		}
 
-		fmt.Fprintf(&b, `<details class="nav-group flex flex-col gap-gutter-xs"%s>`, openAttr)
-		fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-gutter-xs py-1 rounded select-none text-light-on-surface-variant dark:text-dark-outline hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors group">`)
-		fmt.Fprintf(&b, `<span class="font-mono text-mono-sm uppercase tracking-wider">%s</span>`, template.HTMLEscapeString(cat))
-		b.WriteString(`<svg class="nav-chevron w-3.5 h-3.5 opacity-60 group-hover:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`)
+		fmt.Fprintf(&b, `<details class="nav-group flex flex-col gap-1"%s>`, openAttr)
+		fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-1.5 py-1 rounded select-none text-light-on-surface-variant dark:text-dark-outline hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors group">`)
+		fmt.Fprintf(&b, `<span class="font-mono text-mono-sm uppercase tracking-wider font-semibold">%s</span>`, template.HTMLEscapeString(cat))
+		b.WriteString(`<svg class="nav-chevron w-3.5 h-3.5 opacity-60 group-hover:opacity-100 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`)
 		b.WriteString(`</summary>`)
 
-		b.WriteString(`<ul class="flex flex-col gap-0.5 mt-0.5 pl-1.5 border-l border-light-outline-variant/60 dark:border-dark-outline-variant/60 ml-2">`)
+		// Group into subcategories or root items
+		subgroups := make(map[string][]doc)
+		var subOrder []string
 		for _, d := range catDocs {
-			activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
-			activeAttr := ""
-			if current != nil && current.Target == d.Target {
-				activeAttr = ` class="is-active"`
-				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
+			sub := d.Subcategory
+			if len(subgroups[sub]) == 0 {
+				subOrder = append(subOrder, sub)
 			}
-			linkHref := root + d.Target
-			escapedTitle := template.HTMLEscapeString(d.Title)
-			fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-gutter-sm py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
-				linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
+			subgroups[sub] = append(subgroups[sub], d)
 		}
-		b.WriteString(`</ul></details>`)
+
+		b.WriteString(`<div class="flex flex-col gap-1 mt-0.5 pl-2 border-l border-light-outline-variant/60 dark:border-dark-outline-variant/60 ml-1.5">`)
+		for _, sub := range subOrder {
+			sDocs := subgroups[sub]
+			if sub == "" {
+				// Direct items
+				b.WriteString(`<ul class="flex flex-col gap-0.5">`)
+				for _, d := range sDocs {
+					activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
+					activeAttr := ""
+					if current != nil && current.Target == d.Target {
+						activeAttr = ` class="is-active"`
+						activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
+					}
+					linkHref := root + d.Target
+					escapedTitle := template.HTMLEscapeString(d.Title)
+					fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-2 py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
+						linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
+				}
+				b.WriteString(`</ul>`)
+			} else {
+				// Subgroup with its own micro-chevron
+				subActive := false
+				for _, d := range sDocs {
+					if current != nil && current.Target == d.Target {
+						subActive = true
+						break
+					}
+				}
+				subOpen := ""
+				if subActive {
+					subOpen = " open"
+				}
+				fmt.Fprintf(&b, `<details class="nav-subgroup flex flex-col gap-0.5"%s>`, subOpen)
+				fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-1 py-0.5 rounded select-none text-light-on-surface-variant/80 dark:text-dark-outline/80 hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container/60 transition-colors group">`)
+				fmt.Fprintf(&b, `<span class="font-mono text-[10px] uppercase tracking-wide font-medium">%s</span>`, template.HTMLEscapeString(sub))
+				b.WriteString(`<svg class="nav-subchevron w-3 h-3 opacity-50 group-hover:opacity-90 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`)
+				b.WriteString(`</summary>`)
+				b.WriteString(`<ul class="flex flex-col gap-0.5 mt-0.5 pl-2 border-l border-light-outline-variant/40 dark:border-dark-outline-variant/40 ml-1">`)
+				for _, d := range sDocs {
+					activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
+					activeAttr := ""
+					if current != nil && current.Target == d.Target {
+						activeAttr = ` class="is-active"`
+						activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
+					}
+					linkHref := root + d.Target
+					escapedTitle := template.HTMLEscapeString(d.Title)
+					fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-2 py-0.5 rounded text-[12px] font-body transition-colors truncate %s">%s</a></li>`,
+						linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
+				}
+				b.WriteString(`</ul></details>`)
+			}
+		}
+		b.WriteString(`</div></details>`)
 	}
 
 	b.WriteString(`</nav>`)
