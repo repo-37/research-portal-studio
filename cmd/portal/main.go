@@ -637,12 +637,19 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 		if k, ok := page.Meta["kicker"]; ok && k != "" {
 			kicker = k
 		}
+		targetDir := filepath.Dir(page.Target)
+		assetRoot := ""
+		if targetDir != "." && targetDir != "/" {
+			depth := len(strings.Split(filepath.ToSlash(targetDir), "/"))
+			assetRoot = strings.Repeat("../", depth)
+		}
+
 		payload := shellData{
 			Title:       page.Title,
 			SiteTitle:   "Research Portal Studio",
 			BrandTag:    "RESEARCH",
 			Density:     theme.Density,
-			Nav:         buildNav(docs, &page),
+			Nav:         buildNavWithRoot(docs, &page, assetRoot),
 			Inspector:   buildInspector(page),
 			Body:        body,
 			ThemeCSS:    themeCSS,
@@ -650,6 +657,7 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 			Active:      page.Target,
 			Kicker:      kicker,
 			HasHeadings: len(page.Headings) > 0,
+			AssetRoot:   assetRoot,
 		}
 		path := filepath.Join(opts.Output, page.Target)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -932,6 +940,7 @@ type shellData struct {
 	Active      string
 	Kicker      string
 	HasHeadings bool
+	AssetRoot   string
 }
 
 // buildNav renders the sidebar link list with the current page marked.
@@ -962,8 +971,13 @@ func renderStepper(prev, next *doc) string {
 
 // buildNav generates the 4-tier Monograph left navigation rail.
 func buildNav(docs []doc, current *doc) string {
+	return buildNavWithRoot(docs, current, "")
+}
+
+func buildNavWithRoot(docs []doc, current *doc, root string) string {
 	var b strings.Builder
 
+	// Clean single nav list
 	b.WriteString(`<nav aria-label="Portal Navigation" class="flex flex-col gap-gutter-md">`)
 
 	// Overview entry
@@ -976,8 +990,9 @@ func buildNav(docs []doc, current *doc) string {
 				activeAttr = ` class="is-active"`
 				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
 			}
+			linkHref := root + d.Target
 			fmt.Fprintf(&b, `<li><a href="%s"%s class="block px-gutter-sm py-1 rounded text-label-md font-body transition-colors truncate %s">%s</a></li>`,
-				d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
+				linkHref, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
 		}
 	}
 	b.WriteString(`</ul></section>`)
@@ -1009,8 +1024,9 @@ func buildNav(docs []doc, current *doc) string {
 				activeAttr = ` class="is-active"`
 				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
 			}
+			linkHref := root + d.Target
 			fmt.Fprintf(&b, `<li><a href="%s"%s class="block px-gutter-sm py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
-				d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
+				linkHref, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
 		}
 		b.WriteString(`</ul></section>`)
 	}
@@ -1018,7 +1034,6 @@ func buildNav(docs []doc, current *doc) string {
 	b.WriteString(`</nav>`)
 	return b.String()
 }
-
 // buildInspector synthesizes Zone 3 (Right Inspector Rail) from document metadata.
 func buildInspector(d doc) string {
 	var b strings.Builder
@@ -1059,7 +1074,7 @@ const shellTemplate = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - {{.SiteTitle}}</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="{{.AssetRoot}}style.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;500;600;700&family=Cousine:wght@400;700&family=Tinos:wght@400;700&display=swap" rel="stylesheet">
