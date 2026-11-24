@@ -86,16 +86,16 @@
   .xl\:flex { display: flex !important; }
 }
 #left-rail {
-  width: 260px !important;
-  min-width: 260px !important;
-  max-width: 260px !important;
-  flex: 0 0 260px !important;
+  width: var(--sidebar-w, 270px) !important;
+  min-width: var(--sidebar-w, 270px) !important;
+  max-width: var(--sidebar-w, 270px) !important;
+  flex: 0 0 var(--sidebar-w, 270px) !important;
 }
 #right-rail {
-  width: 260px !important;
-  min-width: 260px !important;
-  max-width: 260px !important;
-  flex: 0 0 260px !important;
+  width: var(--inspector-w, 320px) !important;
+  min-width: var(--inspector-w, 320px) !important;
+  max-width: var(--inspector-w, 320px) !important;
+  flex: 0 0 var(--inspector-w, 320px) !important;
 }
 
 /* Sane Modern UI Defaults & Spacing */
@@ -138,6 +138,31 @@
 .h-3\.5, .h-3\.5 { height: 14px !important; }
 .w-4, .w-4 { width: 16px !important; }
 .h-4, .h-4 { height: 16px !important; }
+
+/* Apply Design System Tokens to Components */
+.rounded {
+  border-radius: var(--radius, 2px) !important;
+}
+.rounded-sm {
+  border-radius: var(--radius, 2px) !important;
+}
+.p-gutter-md {
+  padding: var(--padding-card, 1rem) !important;
+}
+.px-gutter-xl {
+  padding-left: var(--padding-section, 1.5rem) !important;
+  padding-right: var(--padding-section, 1.5rem) !important;
+}
+.py-gutter-lg {
+  padding-top: var(--padding-section, 1.5rem) !important;
+  padding-bottom: var(--padding-section, 1.5rem) !important;
+}
+.reading-stage-container {
+  max-width: var(--content-max-w, 760px);
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
 
 /* Enhanced Nav Hierarchy & Chevron Micro-Interactions */
 details.nav-group {

@@ -1218,8 +1218,8 @@ const shellTemplate = `<!doctype html>
   <!-- 3-ZONE BODY SHELL -->
   <div class="flex-1 flex items-start">
 
-    <!-- LEFT RAIL (260px, sticky viewport bound) -->
-    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[260px] min-w-[260px] max-w-[260px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md sticky top-0 h-screen overflow-y-auto">
+    <!-- LEFT RAIL (270px design token, sticky viewport bound) -->
+    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[270px] min-w-[270px] max-w-[270px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md sticky top-0 h-screen overflow-y-auto">
       
       <!-- TOP CONTROLS: Brand, Breadcrumb & Theme Toggle -->
       <div class="flex flex-col gap-2.5 pb-2 border-b border-light-outline-variant/80 dark:border-dark-outline-variant/80 shrink-0">
@@ -1271,8 +1271,8 @@ const shellTemplate = `<!doctype html>
       </div>
     </main>
 
-    <!-- RIGHT RAIL: INSPECTOR (260px, sticky viewport bound) -->
-    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg sticky top-0 h-screen overflow-y-auto">
+    <!-- RIGHT RAIL: INSPECTOR (320px design token, sticky viewport bound) -->
+    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[320px] min-w-[320px] max-w-[320px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg sticky top-0 h-screen overflow-y-auto">
       {{.Inspector}}
     </aside>
 
