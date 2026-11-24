@@ -119,3 +119,20 @@
 .overflow-hidden {
   overflow: hidden;
 }
+
+/* Collapsible Section Details & Chevron Styling */
+details.nav-group > summary {
+  list-style: none;
+}
+details.nav-group > summary::-webkit-details-marker {
+  display: none;
+}
+details.nav-group[open] .nav-chevron {
+  transform: rotate(90deg);
+}
+.nav-chevron {
+  transition: transform 150ms ease-out;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

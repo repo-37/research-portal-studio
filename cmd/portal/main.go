@@ -1024,10 +1024,25 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 
 	for _, cat := range catOrder {
 		catDocs := categories[cat]
-		b.WriteString(`<section class="flex flex-col gap-gutter-xs">`)
-		fmt.Fprintf(&b, `<h3 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline px-gutter-xs pt-1">%s</h3>`,
-			template.HTMLEscapeString(cat))
-		b.WriteString(`<ul class="flex flex-col gap-0.5">`)
+		hasActive := false
+		for _, d := range catDocs {
+			if current != nil && current.Target == d.Target {
+				hasActive = true
+				break
+			}
+		}
+		openAttr := ""
+		if hasActive {
+			openAttr = " open"
+		}
+
+		fmt.Fprintf(&b, `<details class="nav-group flex flex-col gap-gutter-xs"%s>`, openAttr)
+		fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-gutter-xs py-1 rounded select-none text-light-on-surface-variant dark:text-dark-outline hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors group">`)
+		fmt.Fprintf(&b, `<span class="font-mono text-mono-sm uppercase tracking-wider">%s</span>`, template.HTMLEscapeString(cat))
+		b.WriteString(`<svg class="nav-chevron w-3.5 h-3.5 opacity-60 group-hover:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`)
+		b.WriteString(`</summary>`)
+
+		b.WriteString(`<ul class="flex flex-col gap-0.5 mt-0.5 pl-1.5 border-l border-light-outline-variant/60 dark:border-dark-outline-variant/60 ml-2">`)
 		for _, d := range catDocs {
 			activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
 			activeAttr := ""
@@ -1040,7 +1055,7 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 			fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-gutter-sm py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
 				linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
 		}
-		b.WriteString(`</ul></section>`)
+		b.WriteString(`</ul></details>`)
 	}
 
 	b.WriteString(`</nav>`)
