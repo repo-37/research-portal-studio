@@ -86,10 +86,10 @@
   .xl\:flex { display: flex !important; }
 }
 #left-rail {
-  width: 240px !important;
-  min-width: 240px !important;
-  max-width: 240px !important;
-  flex: 0 0 240px !important;
+  width: 260px !important;
+  min-width: 260px !important;
+  max-width: 260px !important;
+  flex: 0 0 260px !important;
 }
 #right-rail {
   width: 260px !important;
@@ -191,4 +191,32 @@ details.nav-subgroup > summary::marker {
 }
 details.nav-subgroup[open] > summary .nav-subchevron {
   transform: rotate(90deg) !important;
+}
+
+/* Selected Item Demarcation: Bold + Blue, Fixed Font Size */
+#left-rail a {
+  font-size: 14px !important;
+  line-height: 20px !important;
+  color: var(--tw-text-opacity, inherit);
+}
+
+#left-rail a.is-active {
+  font-weight: 700 !important;
+  color: #2563eb !important; /* blue-600 */
+  background-color: rgba(37, 99, 235, 0.08) !important;
+  border-left: 3px solid #2563eb !important;
+}
+
+:is(.dark) #left-rail a.is-active {
+  color: #60a5fa !important; /* blue-400 */
+  background-color: rgba(96, 165, 250, 0.12) !important;
+  border-left: 3px solid #60a5fa !important;
+}
+
+#left-rail details.nav-group > summary span {
+  font-size: 11px !important;
+}
+
+#left-rail details.nav-subgroup > summary span {
+  font-size: 11px !important;
 }

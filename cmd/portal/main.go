@@ -1016,7 +1016,7 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 			}
 			linkHref := root + d.Target
 			escapedTitle := template.HTMLEscapeString(d.Title)
-			fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-gutter-sm py-1 rounded text-label-md font-body transition-colors truncate %s">%s</a></li>`,
+			fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-3 py-1.5 rounded text-[14px] font-body transition-colors truncate %s">%s</a></li>`,
 				linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
 		}
 	}
@@ -1067,7 +1067,7 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 			subgroups[sub] = append(subgroups[sub], d)
 		}
 
-		b.WriteString(`<div class="flex flex-col gap-1 mt-0.5 pl-2 border-l border-light-outline-variant/60 dark:border-dark-outline-variant/60 ml-1.5">`)
+		b.WriteString(`<div class="flex flex-col gap-1 mt-0.5 pl-3 border-l border-light-outline-variant/60 dark:border-dark-outline-variant/60 ml-2">`)
 		for _, sub := range subOrder {
 			sDocs := subgroups[sub]
 			if sub == "" {
@@ -1082,7 +1082,7 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 					}
 					linkHref := root + d.Target
 					escapedTitle := template.HTMLEscapeString(d.Title)
-					fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-2 py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
+					fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-2 py-1 rounded text-[14px] font-body transition-colors truncate %s">%s</a></li>`,
 						linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
 				}
 				b.WriteString(`</ul>`)
@@ -1100,11 +1100,11 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 					subOpen = " open"
 				}
 				fmt.Fprintf(&b, `<details class="nav-subgroup flex flex-col gap-0.5"%s>`, subOpen)
-				fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-1 py-0.5 rounded select-none text-light-on-surface-variant/80 dark:text-dark-outline/80 hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container/60 transition-colors group">`)
-				fmt.Fprintf(&b, `<span class="font-mono text-[10px] uppercase tracking-wide font-medium">%s</span>`, template.HTMLEscapeString(sub))
+				fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-1.5 py-0.5 rounded select-none text-light-on-surface-variant/80 dark:text-dark-outline/80 hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container/60 transition-colors group">`)
+				fmt.Fprintf(&b, `<span class="font-mono text-[11px] uppercase tracking-wide font-medium">%s</span>`, template.HTMLEscapeString(sub))
 				b.WriteString(`<svg class="nav-subchevron w-3 h-3 opacity-50 group-hover:opacity-90 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`)
 				b.WriteString(`</summary>`)
-				b.WriteString(`<ul class="flex flex-col gap-0.5 mt-0.5 pl-2 border-l border-light-outline-variant/40 dark:border-dark-outline-variant/40 ml-1">`)
+				b.WriteString(`<ul class="flex flex-col gap-0.5 mt-0.5 pl-3 border-l border-light-outline-variant/40 dark:border-dark-outline-variant/40 ml-2">`)
 				for _, d := range sDocs {
 					activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
 					activeAttr := ""
@@ -1114,7 +1114,7 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 					}
 					linkHref := root + d.Target
 					escapedTitle := template.HTMLEscapeString(d.Title)
-					fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-2 py-0.5 rounded text-[12px] font-body transition-colors truncate %s">%s</a></li>`,
+					fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-2 py-1 rounded text-[14px] font-body transition-colors truncate %s">%s</a></li>`,
 						linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
 				}
 				b.WriteString(`</ul></details>`)
@@ -1188,34 +1188,19 @@ const shellTemplate = `<!doctype html>
 </head>
 <body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary selection:text-light-on-primary dark:selection:bg-dark-primary dark:selection:text-dark-on-primary min-h-screen flex flex-col">
 
-  <!-- TOP BAR (40px) -->
-  <header class="sticky top-0 z-30 h-10 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface px-gutter-md flex items-center justify-between gap-gutter-md shrink-0">
+  <!-- MOBILE TOP BAR (lg:hidden) -->
+  <header class="lg:hidden sticky top-0 z-30 h-11 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface px-gutter-md flex items-center justify-between gap-gutter-md shrink-0">
     <div class="flex items-center gap-gutter-md min-w-0">
-      <button id="sidebar-toggle" type="button" aria-label="Toggle navigation rail" class="inline-flex items-center justify-center w-7 h-7 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors shrink-0">
-        <span class="material-symbols-outlined text-[16px]">dock_to_right</span>
+      <button id="sidebar-toggle" type="button" aria-label="Toggle navigation rail" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors shrink-0">
+        <span class="material-symbols-outlined text-[18px]">menu</span>
       </button>
-
-      <nav aria-label="Breadcrumb" class="min-w-0 truncate">
-        <ol class="flex items-center gap-gutter-sm text-label-lg font-body">
-          <li class="hidden sm:flex items-center gap-gutter-sm">
-            <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant">{{.SiteTitle}}</span>
-            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">/</span>
-          </li>
-          <li aria-current="page" class="truncate font-semibold text-light-on-surface dark:text-dark-on-surface">
-            {{.Title}}
-          </li>
-        </ol>
-      </nav>
+      <span class="truncate font-semibold text-label-lg text-light-on-surface dark:text-dark-on-surface">{{.SiteTitle}}</span>
     </div>
-
-    <div class="flex items-center gap-gutter-sm shrink-0">
-      <button id="cmdk-trigger" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors">
-        <span class="material-symbols-outlined text-[15px]">search</span>
-        <span class="font-label text-label-sm hidden sm:inline">Search studies</span>
-        <kbd class="font-mono text-mono-sm px-1 py-0.5 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-outline">⌘K</kbd>
+    <div class="flex items-center gap-gutter-xs">
+      <button id="mobile-cmdk-trigger" type="button" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface">
+        <span class="material-symbols-outlined text-[16px]">search</span>
       </button>
-
-      <button id="theme-toggle" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-7 h-7 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors">
+      <button id="mobile-theme-toggle" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface">
         <span class="material-symbols-outlined text-[16px]">dark_mode</span>
       </button>
     </div>
@@ -1227,11 +1212,35 @@ const shellTemplate = `<!doctype html>
   <!-- 3-ZONE BODY SHELL -->
   <div class="flex-1 flex items-start">
 
-    <!-- LEFT RAIL (240px, sticky viewport bound) -->
-    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[240px] max-w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md sticky top-10 h-[calc(100vh-40px)] overflow-y-auto">
+    <!-- LEFT RAIL (260px, sticky viewport bound) -->
+    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[260px] min-w-[260px] max-w-[260px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md sticky top-0 h-screen overflow-y-auto">
+      
+      <!-- TOP CONTROLS: Brand, Breadcrumb & Theme Toggle -->
+      <div class="flex flex-col gap-2.5 pb-2 border-b border-light-outline-variant/80 dark:border-dark-outline-variant/80 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-light-primary dark:bg-dark-primary shrink-0"></span>
+            <span class="font-bold text-[15px] text-light-on-surface dark:text-dark-on-surface truncate">{{.SiteTitle}}</span>
+          </div>
+          <button id="theme-toggle" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-7 h-7 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors shrink-0">
+            <span class="material-symbols-outlined text-[15px]">dark_mode</span>
+          </button>
+        </div>
+
+        <!-- SEARCH BUTTON (CMDK) -->
+        <button id="cmdk-trigger" type="button" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors shadow-sm">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[15px]">search</span>
+            <span class="font-label text-[13px]">Search studies...</span>
+          </div>
+          <kbd class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-outline">⌘K</kbd>
+        </button>
+      </div>
+
       {{.Nav}}
-      <footer class="mt-auto pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline flex items-center gap-gutter-xs">
-        <span class="inline-block w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span>
+
+      <footer class="mt-auto pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px] text-light-on-surface-variant dark:text-dark-outline flex items-center gap-gutter-xs">
+        <span class="inline-block w-1.5 h-1.5 rounded-full bg-light-primary dark:bg-dark-primary"></span>
         <span>{{.BrandTag}}</span>
       </footer>
     </aside>
@@ -1240,9 +1249,11 @@ const shellTemplate = `<!doctype html>
     <main class="flex-1 min-w-0 px-gutter-xl py-gutter-lg">
       <div class="max-w-[1200px] mx-auto flex flex-col gap-6">
         <header class="w-full flex flex-col gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
-          <div class="flex items-center gap-gutter-sm">
-            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline uppercase tracking-wider">{{.Kicker}}</span>
-          </div>
+          <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 font-mono text-[12px] text-light-on-surface-variant dark:text-dark-outline">
+            <span>{{.SiteTitle}}</span>
+            <span>/</span>
+            <span class="uppercase tracking-wider">{{.Kicker}}</span>
+          </nav>
           <h1 class="font-headline text-display-lg text-light-on-surface dark:text-dark-on-surface">
             {{.Title}}
           </h1>
@@ -1255,19 +1266,37 @@ const shellTemplate = `<!doctype html>
     </main>
 
     <!-- RIGHT RAIL: INSPECTOR (260px, sticky viewport bound) -->
-    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg sticky top-10 h-[calc(100vh-40px)] overflow-y-auto">
+    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg sticky top-0 h-screen overflow-y-auto">
       {{.Inspector}}
     </aside>
 
   </div>
 
   <script>
-    const themeBtn = document.getElementById("theme-toggle");
-    if (themeBtn) {
-      themeBtn.addEventListener("click", () => {
-        document.documentElement.classList.toggle("dark");
-      });
-    }
+    const setupTheme = (id) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.addEventListener("click", () => {
+          document.documentElement.classList.toggle("dark");
+        });
+      }
+    };
+    setupTheme("theme-toggle");
+    setupTheme("mobile-theme-toggle");
+
+    const setupCmdk = (id) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.addEventListener("click", () => {
+          // If CMDK dialog exists, trigger it; otherwise focus/noop
+          const cmdkDialog = document.getElementById("cmdk-dialog");
+          if (cmdkDialog) cmdkDialog.showModal();
+        });
+      }
+    };
+    setupCmdk("cmdk-trigger");
+    setupCmdk("mobile-cmdk-trigger");
+
     const railBtn = document.getElementById("sidebar-toggle");
     const rail = document.getElementById("left-rail");
     const backdrop = document.getElementById("sidebar-backdrop");
