@@ -85,3 +85,15 @@
 @media (min-width: 1280px) {
   .xl\:flex { display: flex !important; }
 }
+#left-rail {
+  width: 240px !important;
+  min-width: 240px !important;
+  max-width: 240px !important;
+  flex: 0 0 240px !important;
+}
+#right-rail {
+  width: 260px !important;
+  min-width: 260px !important;
+  max-width: 260px !important;
+  flex: 0 0 260px !important;
+}

@@ -964,25 +964,25 @@ func renderStepper(prev, next *doc) string {
 func buildNav(docs []doc, current *doc) string {
 	var b strings.Builder
 
-	b.WriteString(`<section><h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">Overview</h2>`)
-	b.WriteString(`<ul class="nav-list">`)
+	b.WriteString(`<nav aria-label="Portal Navigation" class="flex flex-col gap-gutter-md">`)
+
+	// Overview entry
+	b.WriteString(`<section><ul class="nav-list">`)
 	for _, d := range docs {
 		if d.IsIndex {
 			activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
 			activeAttr := ""
-			statusDot := "○"
 			if current != nil && current.Target == d.Target {
 				activeAttr = ` class="is-active"`
-				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-[3px] border-l-light-primary dark:border-l-dark-primary"
-				statusDot = "●"
+				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
 			}
-			fmt.Fprintf(&b, `<li><a href="%s"%s class="flex items-center justify-between gap-gutter-xs px-gutter-sm py-1 rounded text-label-md font-body transition-colors %s"><span class="truncate">%s</span><span class="font-mono text-[10px] opacity-70">%s</span></a></li>`,
-				d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title), statusDot)
+			fmt.Fprintf(&b, `<li><a href="%s"%s class="block px-gutter-sm py-1 rounded text-label-md font-body transition-colors truncate %s">%s</a></li>`,
+				d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
 		}
 	}
 	b.WriteString(`</ul></section>`)
 
-	// Tier 1: Project Graph Tree (Grouped by Category/Track)
+	// Grouped Studies
 	categories := make(map[string][]doc)
 	var catOrder []string
 	for _, d := range docs {
@@ -996,49 +996,26 @@ func buildNav(docs []doc, current *doc) string {
 		categories[cat] = append(categories[cat], d)
 	}
 
-	b.WriteString(`<section><h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">Project Graph Tracks</h2>`)
-	b.WriteString(`<ul class="flex flex-col gap-gutter-xs">`)
 	for _, cat := range catOrder {
 		catDocs := categories[cat]
-		isCurrentCat := current != nil && current.Category == cat
-		icon := "▸"
-		if isCurrentCat {
-			icon = "▾"
-		}
-		fmt.Fprintf(&b, `<li><div class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded text-label-lg font-semibold text-light-on-surface dark:text-dark-on-surface"><span class="flex items-center gap-gutter-xs"><span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline">%s</span><span>%s</span></span><span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline font-normal">%d</span></div>`,
-			icon, template.HTMLEscapeString(cat), len(catDocs))
-		if isCurrentCat || len(catOrder) <= 3 {
-			b.WriteString(`<ul class="mt-gutter-xs pl-gutter-sm flex flex-col gap-gutter-xs border-l border-light-outline-variant dark:border-dark-outline-variant ml-gutter-sm">`)
-			for _, d := range catDocs {
-				activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
-				activeAttr := ""
-				statusDot := "○"
-				if current != nil && current.Target == d.Target {
-					activeAttr = ` class="is-active"`
-					activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-[3px] border-l-light-primary dark:border-l-dark-primary"
-					statusDot = "●"
-				}
-				fmt.Fprintf(&b, `<li><a href="%s"%s class="flex items-center justify-between gap-gutter-xs px-gutter-sm py-0.5 rounded text-label-sm font-body transition-colors %s"><span class="truncate">%s</span><span class="font-mono text-[10px] opacity-70">%s</span></a></li>`,
-					d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title), statusDot)
+		b.WriteString(`<section class="flex flex-col gap-gutter-xs">`)
+		fmt.Fprintf(&b, `<h3 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline px-gutter-xs pt-1">%s</h3>`,
+			template.HTMLEscapeString(cat))
+		b.WriteString(`<ul class="flex flex-col gap-0.5">`)
+		for _, d := range catDocs {
+			activeClass := "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
+			activeAttr := ""
+			if current != nil && current.Target == d.Target {
+				activeAttr = ` class="is-active"`
+				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
 			}
-			b.WriteString(`</ul>`)
-		}
-		b.WriteString(`</li>`)
-	}
-	b.WriteString(`</ul></section>`)
-
-	// Tier 2: In-Page Table of Contents (On This Page)
-	if current != nil && len(current.Headings) > 0 {
-		b.WriteString(`<section class="border-t border-light-outline-variant dark:border-dark-outline-variant pt-gutter-md mt-gutter-md">`)
-		b.WriteString(`<h2 class="font-mono text-mono-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-outline mb-gutter-sm px-gutter-xs">On This Page</h2>`)
-		b.WriteString(`<ul class="flex flex-col gap-gutter-xs border-l border-light-outline-variant dark:border-dark-outline-variant ml-gutter-xs pl-gutter-sm">`)
-		for _, h := range current.Headings {
-			fmt.Fprintf(&b, `<li><a href="#%s" class="block py-0.5 font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors truncate">%s</a></li>`,
-				h.Anchor, template.HTMLEscapeString(h.Title))
+			fmt.Fprintf(&b, `<li><a href="%s"%s class="block px-gutter-sm py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
+				d.Target, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
 		}
 		b.WriteString(`</ul></section>`)
 	}
 
+	b.WriteString(`</nav>`)
 	return b.String()
 }
 
@@ -1141,7 +1118,7 @@ const shellTemplate = `<!doctype html>
   <div class="flex-1 flex items-stretch">
 
     <!-- LEFT RAIL (240px, collapsible) -->
-    <aside id="left-rail" aria-label="Navigation Rail" class="hidden lg:flex flex-col w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-lg overflow-y-auto">
+    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[240px] max-w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md overflow-y-auto">
       {{.Nav}}
       <footer class="mt-auto pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline flex items-center gap-gutter-xs">
         <span class="inline-block w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span>
