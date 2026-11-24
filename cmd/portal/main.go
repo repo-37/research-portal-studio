@@ -285,7 +285,9 @@ func (t Theme) CSS() string {
 	fmt.Fprintf(&b, "    --padding-card: %s;\n", spacing.PaddingCard)
 	fmt.Fprintf(&b, "    --gap-grid: %s;\n", spacing.GapGrid)
 	fmt.Fprintf(&b, "    --margin-block: %s;\n", spacing.MarginBlock)
-	b.WriteString("\n    --surface-lowest: #FFFFFF;\n    --surface: #FAFAFA;\n    --surface-high: #E4E4E7;\n    --primary: #09090B;\n    --outline-variant: #E4E4E7;\n")
+	b.WriteString("\n    --surface-lowest: #FFFFFF;\n    --surface: #FAFAFA;\n    --surface-high: #E4E4E7;\n    --surface-low: #F4F4F5;\n    --primary: #09090B;\n    --outline-variant: #E4E4E7;\n")
+	b.WriteString("  }\n  :root.dark, .dark {\n")
+	b.WriteString("    --surface-lowest: #09090B;\n    --surface: #09090B;\n    --surface-high: #27272A;\n    --surface-low: #18181B;\n    --primary: #FAFAFA;\n    --outline-variant: #27272A;\n")
 	b.WriteString("  }\n}\n")
 	return b.String()
 }
@@ -595,7 +597,7 @@ func compileSite(opts buildOptions, stderr io.Writer) (int, error) {
 			Target:     target,
 			Title:      title,
 			Category:   category,
-			Body:       normalizeLinks(rendered.String()),
+			Body:       wrapTables(normalizeLinks(rendered.String())),
 			IsIndex:    target == "index.html",
 			Headings:   headings,
 			Meta:       meta,
@@ -910,6 +912,14 @@ func targetName(rel string) string {
 	return filepath.ToSlash(filepath.Join(dir, name))
 }
 
+
+var tableRegex = regexp.MustCompile(`(?s)(<table\b[^>]*>.*?</table>)`)
+
+// wrapTables isolates markdown tables in an auto-scrolling container.
+func wrapTables(html string) string {
+	return tableRegex.ReplaceAllString(html, `<div class="table-wrap overflow-x-auto my-4 border border-light-outline-variant dark:border-dark-outline-variant rounded">$1</div>`)
+}
+
 var markdownHref = regexp.MustCompile(`href="([^"]+?)\.md(#[^"]*)?"`)
 
 // normalizeLinks rewrites intra-corpus .md links to their compiled .html
@@ -991,8 +1001,9 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
 			}
 			linkHref := root + d.Target
-			fmt.Fprintf(&b, `<li><a href="%s"%s class="block px-gutter-sm py-1 rounded text-label-md font-body transition-colors truncate %s">%s</a></li>`,
-				linkHref, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
+			escapedTitle := template.HTMLEscapeString(d.Title)
+			fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-gutter-sm py-1 rounded text-label-md font-body transition-colors truncate %s">%s</a></li>`,
+				linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
 		}
 	}
 	b.WriteString(`</ul></section>`)
@@ -1025,8 +1036,9 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 				activeClass = "bg-light-surface-container-high dark:bg-dark-surface-container-high font-semibold text-light-on-surface dark:text-dark-on-surface border-l-2 border-l-light-primary dark:border-l-dark-primary"
 			}
 			linkHref := root + d.Target
-			fmt.Fprintf(&b, `<li><a href="%s"%s class="block px-gutter-sm py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
-				linkHref, activeAttr, activeClass, template.HTMLEscapeString(d.Title))
+			escapedTitle := template.HTMLEscapeString(d.Title)
+			fmt.Fprintf(&b, `<li><a href="%s"%s title="%s" class="block px-gutter-sm py-1 rounded text-label-sm font-body transition-colors truncate %s">%s</a></li>`,
+				linkHref, activeAttr, escapedTitle, activeClass, escapedTitle)
 		}
 		b.WriteString(`</ul></section>`)
 	}
@@ -1094,7 +1106,7 @@ const shellTemplate = `<!doctype html>
 }
 </style>
 </head>
-<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary selection:text-light-on-primary dark:selection:bg-dark-primary dark:selection:text-dark-on-primary min-h-screen flex flex-col">
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary selection:text-light-on-primary dark:selection:bg-dark-primary dark:selection:text-dark-on-primary h-screen flex flex-col overflow-hidden">
 
   <!-- TOP BAR (40px) -->
   <header class="sticky top-0 z-30 h-10 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface px-gutter-md flex items-center justify-between gap-gutter-md shrink-0">
@@ -1129,11 +1141,14 @@ const shellTemplate = `<!doctype html>
     </div>
   </header>
 
-  <!-- 3-ZONE BODY SHELL -->
-  <div class="flex-1 flex items-stretch">
+  <!-- Backdrop for Mobile Navigation Drawer -->
+  <div id="sidebar-backdrop" class="hidden fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden"></div>
 
-    <!-- LEFT RAIL (240px, collapsible) -->
-    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[240px] max-w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md overflow-y-auto">
+  <!-- 3-ZONE BODY SHELL -->
+  <div class="flex-1 flex items-stretch min-h-0 overflow-hidden">
+
+    <!-- LEFT RAIL (240px, fixed scrollable) -->
+    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[240px] max-w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md overflow-y-auto h-full">
       {{.Nav}}
       <footer class="mt-auto pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline flex items-center gap-gutter-xs">
         <span class="inline-block w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span>
@@ -1141,8 +1156,8 @@ const shellTemplate = `<!doctype html>
       </footer>
     </aside>
 
-    <!-- MAIN READING STAGE -->
-    <main class="flex-1 min-w-0 px-gutter-xl py-gutter-lg overflow-y-auto">
+    <!-- MAIN READING STAGE (scrolls independently) -->
+    <main class="flex-1 min-w-0 px-gutter-xl py-gutter-lg overflow-y-auto h-full">
       <div class="max-w-[1200px] mx-auto flex flex-col gap-6">
         <header class="w-full flex flex-col gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
           <div class="flex items-center gap-gutter-sm">
@@ -1159,8 +1174,8 @@ const shellTemplate = `<!doctype html>
       </div>
     </main>
 
-    <!-- RIGHT RAIL: INSPECTOR (260px) -->
-    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg overflow-y-auto">
+    <!-- RIGHT RAIL: INSPECTOR (260px, fixed scrollable) -->
+    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg overflow-y-auto h-full">
       {{.Inspector}}
     </aside>
 
@@ -1175,10 +1190,26 @@ const shellTemplate = `<!doctype html>
     }
     const railBtn = document.getElementById("sidebar-toggle");
     const rail = document.getElementById("left-rail");
+    const backdrop = document.getElementById("sidebar-backdrop");
     if (railBtn && rail) {
       railBtn.addEventListener("click", () => {
-        rail.classList.toggle("hidden");
-        rail.classList.toggle("lg:flex");
+        const isHidden = rail.classList.contains("hidden");
+        if (isHidden) {
+          rail.classList.remove("hidden");
+          rail.classList.add("fixed", "inset-y-0", "left-0", "z-40", "shadow-xl");
+          if (backdrop) backdrop.classList.remove("hidden");
+        } else {
+          rail.classList.add("hidden");
+          rail.classList.remove("fixed", "inset-y-0", "left-0", "z-40", "shadow-xl");
+          if (backdrop) backdrop.classList.add("hidden");
+        }
+      });
+    }
+    if (backdrop) {
+      backdrop.addEventListener("click", () => {
+        rail.classList.add("hidden");
+        rail.classList.remove("fixed", "inset-y-0", "left-0", "z-40", "shadow-xl");
+        backdrop.classList.add("hidden");
       });
     }
   </script>

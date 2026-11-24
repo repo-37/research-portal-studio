@@ -97,3 +97,25 @@
   max-width: 260px !important;
   flex: 0 0 260px !important;
 }
+
+/* Sane Modern UI Defaults & Spacing */
+.text-display-lg {
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.4px;
+  font-weight: 700;
+}
+.text-label-md {
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.1px;
+}
+.p-gutter-xl {
+  padding: 24px;
+}
+.h-screen {
+  height: 100vh;
+}
+.overflow-hidden {
+  overflow: hidden;
+}
