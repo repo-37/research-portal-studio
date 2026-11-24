@@ -1106,7 +1106,7 @@ const shellTemplate = `<!doctype html>
 }
 </style>
 </head>
-<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary selection:text-light-on-primary dark:selection:bg-dark-primary dark:selection:text-dark-on-primary h-screen flex flex-col overflow-hidden">
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary selection:text-light-on-primary dark:selection:bg-dark-primary dark:selection:text-dark-on-primary min-h-screen flex flex-col">
 
   <!-- TOP BAR (40px) -->
   <header class="sticky top-0 z-30 h-10 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface px-gutter-md flex items-center justify-between gap-gutter-md shrink-0">
@@ -1145,10 +1145,10 @@ const shellTemplate = `<!doctype html>
   <div id="sidebar-backdrop" class="hidden fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden"></div>
 
   <!-- 3-ZONE BODY SHELL -->
-  <div class="flex-1 flex items-stretch min-h-0 overflow-hidden">
+  <div class="flex-1 flex items-start">
 
-    <!-- LEFT RAIL (240px, fixed scrollable) -->
-    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[240px] max-w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md overflow-y-auto h-full">
+    <!-- LEFT RAIL (240px, sticky viewport bound) -->
+    <aside id="left-rail" aria-label="Navigation" class="hidden lg:flex flex-col w-[240px] max-w-[240px] shrink-0 border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md gap-gutter-md sticky top-10 h-[calc(100vh-40px)] overflow-y-auto">
       {{.Nav}}
       <footer class="mt-auto pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-outline flex items-center gap-gutter-xs">
         <span class="inline-block w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary"></span>
@@ -1156,8 +1156,8 @@ const shellTemplate = `<!doctype html>
       </footer>
     </aside>
 
-    <!-- MAIN READING STAGE (scrolls independently) -->
-    <main class="flex-1 min-w-0 px-gutter-xl py-gutter-lg overflow-y-auto h-full">
+    <!-- MAIN READING STAGE (natural page scroll) -->
+    <main class="flex-1 min-w-0 px-gutter-xl py-gutter-lg">
       <div class="max-w-[1200px] mx-auto flex flex-col gap-6">
         <header class="w-full flex flex-col gap-gutter-xs border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
           <div class="flex items-center gap-gutter-sm">
@@ -1174,8 +1174,8 @@ const shellTemplate = `<!doctype html>
       </div>
     </main>
 
-    <!-- RIGHT RAIL: INSPECTOR (260px, fixed scrollable) -->
-    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg overflow-y-auto h-full">
+    <!-- RIGHT RAIL: INSPECTOR (260px, sticky viewport bound) -->
+    <aside id="right-rail" aria-label="Study Inspector" class="hidden xl:flex flex-col w-[260px] shrink-0 border-l border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface p-gutter-md gap-gutter-lg sticky top-10 h-[calc(100vh-40px)] overflow-y-auto">
       {{.Inspector}}
     </aside>
 
