@@ -6,3 +6,4 @@ bin/portal
 tmp/
 bin/.*
 demo/dist
+ui/dist/

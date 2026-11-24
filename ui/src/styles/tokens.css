@@ -1,0 +1,54 @@
+/*
+ * Monograph design tokens, expressed as the shadcn semantic channel variables.
+ * Values are the exact zinc palette already shipped by internal/components/style.css
+ * and internal/components/theme.json; only the names are shadcn-compatible so the
+ * Radix components inherit the same light/dark Monograph aesthetics.
+ *
+ *   --radius: 2px        <- theme.json layout.radius
+ *   --background: 0 0 98% <- #fafafa (light-surface)
+ *   --foreground: 240 10% 3.9% <- #09090b (light-on-surface)
+ */
+:root {
+  --background: 0 0% 98%;
+  --foreground: 240 10% 3.9%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 10% 3.9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 10% 3.9%;
+  --primary: 240 10% 3.9%;
+  --primary-foreground: 0 0% 98%;
+  --secondary: 240 4.8% 95.9%;
+  --secondary-foreground: 240 5.9% 10%;
+  --muted: 240 4.8% 95.9%;
+  --muted-foreground: 240 3.8% 46.1%;
+  --accent: 240 4.8% 93.5%;
+  --accent-foreground: 240 10% 3.9%;
+  --destructive: 0 72.2% 41.4%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 240 5.9% 90%;
+  --input: 240 5.9% 90%;
+  --ring: 240 3.8% 46.1%;
+  --radius: 2px;
+}
+
+.dark {
+  --background: 240 10% 3.9%;
+  --foreground: 0 0% 98%;
+  --card: 240 10% 3.9%;
+  --card-foreground: 0 0% 98%;
+  --popover: 240 5.9% 10%;
+  --popover-foreground: 0 0% 98%;
+  --primary: 0 0% 98%;
+  --primary-foreground: 240 10% 3.9%;
+  --secondary: 240 5.9% 10%;
+  --secondary-foreground: 0 0% 98%;
+  --muted: 240 5.9% 10%;
+  --muted-foreground: 240 5% 64.9%;
+  --accent: 240 3.7% 15.9%;
+  --accent-foreground: 0 0% 98%;
+  --destructive: 0 63.1% 30.8%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 240 3.7% 15.9%;
+  --input: 240 3.7% 15.9%;
+  --ring: 240 3.8% 46.1%;
+}
