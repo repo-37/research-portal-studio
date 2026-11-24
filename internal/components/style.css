@@ -82,3 +82,6 @@
   margin-right: 0;
   font-style: italic;
 }
+@media (min-width: 1280px) {
+  .xl\:flex { display: flex !important; }
+}
