@@ -1035,6 +1035,7 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 		}
 		categories[cat] = append(categories[cat], d)
 	}
+	sort.Strings(catOrder)
 
 	for _, cat := range catOrder {
 		catDocs := categories[cat]
@@ -1051,8 +1052,8 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 		}
 
 		fmt.Fprintf(&b, `<details class="nav-group flex flex-col gap-1"%s>`, openAttr)
-		fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-1.5 py-1 rounded select-none text-light-on-surface-variant dark:text-dark-outline hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors group">`)
-		fmt.Fprintf(&b, `<span class="font-mono text-mono-sm uppercase tracking-wider font-semibold">%s</span>`, template.HTMLEscapeString(cat))
+		fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-2 py-1 rounded select-none text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container transition-colors group">`)
+		fmt.Fprintf(&b, `<span class="font-body text-[14px] uppercase tracking-wider font-bold">%s</span>`, template.HTMLEscapeString(cat))
 		b.WriteString(`<svg class="nav-chevron w-3.5 h-3.5 opacity-60 group-hover:opacity-100 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`)
 		b.WriteString(`</summary>`)
 
@@ -1066,10 +1067,15 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 			}
 			subgroups[sub] = append(subgroups[sub], d)
 		}
+		sort.Strings(subOrder)
 
 		b.WriteString(`<div class="flex flex-col gap-1 mt-0.5 pl-3 border-l border-light-outline-variant/60 dark:border-dark-outline-variant/60 ml-2">`)
 		for _, sub := range subOrder {
 			sDocs := subgroups[sub]
+			sort.Slice(sDocs, func(i, j int) bool {
+				return strings.ToLower(sDocs[i].Title) < strings.ToLower(sDocs[j].Title)
+			})
+
 			if sub == "" {
 				// Direct items
 				b.WriteString(`<ul class="flex flex-col gap-0.5">`)
@@ -1100,8 +1106,8 @@ func buildNavWithRoot(docs []doc, current *doc, root string) string {
 					subOpen = " open"
 				}
 				fmt.Fprintf(&b, `<details class="nav-subgroup flex flex-col gap-0.5"%s>`, subOpen)
-				fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-1.5 py-0.5 rounded select-none text-light-on-surface-variant/80 dark:text-dark-outline/80 hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container/60 transition-colors group">`)
-				fmt.Fprintf(&b, `<span class="font-mono text-[11px] uppercase tracking-wide font-medium">%s</span>`, template.HTMLEscapeString(sub))
+				fmt.Fprintf(&b, `<summary class="flex items-center justify-between cursor-pointer px-2 py-0.5 rounded select-none text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container/60 transition-colors group">`)
+				fmt.Fprintf(&b, `<span class="font-body text-[14px] uppercase tracking-wide font-medium">%s</span>`, template.HTMLEscapeString(sub))
 				b.WriteString(`<svg class="nav-subchevron w-3 h-3 opacity-50 group-hover:opacity-90 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`)
 				b.WriteString(`</summary>`)
 				b.WriteString(`<ul class="flex flex-col gap-0.5 mt-0.5 pl-3 border-l border-light-outline-variant/40 dark:border-dark-outline-variant/40 ml-2">`)

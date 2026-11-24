@@ -195,8 +195,11 @@ details.nav-subgroup[open] > summary .nav-subchevron {
 
 /* Selected Item Demarcation: Bold + Blue, Fixed Font Size */
 #left-rail a {
+  font-family: Arimo, sans-serif !important;
   font-size: 14px !important;
   line-height: 20px !important;
+  padding-left: 8px !important;
+  padding-right: 8px !important;
   color: var(--tw-text-opacity, inherit);
 }
 
@@ -213,10 +216,24 @@ details.nav-subgroup[open] > summary .nav-subchevron {
   border-left: 3px solid #60a5fa !important;
 }
 
+#left-rail details.nav-group > summary {
+  font-family: Arimo, sans-serif !important;
+}
+
 #left-rail details.nav-group > summary span {
-  font-size: 11px !important;
+  font-family: Arimo, sans-serif !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 20px !important;
+}
+
+#left-rail details.nav-subgroup > summary {
+  font-family: Arimo, sans-serif !important;
 }
 
 #left-rail details.nav-subgroup > summary span {
-  font-size: 11px !important;
+  font-family: Arimo, sans-serif !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 20px !important;
 }
