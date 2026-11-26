@@ -1526,24 +1526,58 @@ func serveHandler(dir string) http.Handler {
 	return mux
 }
 
-// runServe implements `portal serve`.
+// defaultServePort is the port `portal serve` uses when nothing overrides it.
+const defaultServePort = "9909"
 
-// defaultServeAddr returns the Tailscale IPv4 address with :8080 if available,
-// falling back to ":8080".
+// defaultServeAddr returns the listen address `portal serve` uses when --addr
+// is not given. Resolution order:
+//
+//  1. PORTAL_ADDR, when set, is used verbatim.
+//  2. Otherwise the port is PORTAL_PORT, or defaultServePort.
+//  3. The host is TAILSCALE_IP, or the IPv4 of tailscale0 resolved at call time.
+//  4. With no Tailscale address, the address is just ":" + port.
 func defaultServeAddr() string {
-	if iface, err := net.InterfaceByName("tailscale0"); err == nil {
-		if addrs, err := iface.Addrs(); err == nil {
-			for _, a := range addrs {
-				if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
-					if ip4 := ipnet.IP.To4(); ip4 != nil {
-						return net.JoinHostPort(ip4.String(), "8080")
-					}
-				}
+	if addr := strings.TrimSpace(os.Getenv("PORTAL_ADDR")); addr != "" {
+		return addr
+	}
+
+	port := strings.TrimSpace(os.Getenv("PORTAL_PORT"))
+	if port == "" {
+		port = defaultServePort
+	}
+
+	host := strings.TrimSpace(os.Getenv("TAILSCALE_IP"))
+	if host == "" {
+		host = tailscaleIPv4()
+	}
+	if host == "" {
+		return net.JoinHostPort("", port)
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// tailscaleIPv4 returns the first non-loopback IPv4 on tailscale0, or "" when
+// the interface is absent or has no usable address.
+func tailscaleIPv4() string {
+	iface, err := net.InterfaceByName("tailscale0")
+	if err != nil {
+		return ""
+	}
+	addrs, err := iface.Addrs()
+	if err != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
+			if ip4 := ipnet.IP.To4(); ip4 != nil {
+				return ip4.String()
 			}
 		}
 	}
-	return ":8080"
+	return ""
 }
+
+// runServe implements `portal serve`.
 
 func runServe(args []string, stdout, stderr io.Writer) int {
 	flags := newFlagSet("serve", stderr)

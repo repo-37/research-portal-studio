@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -306,6 +307,60 @@ func mcpFrame(t *testing.T, value map[string]any) string {
 		t.Fatalf("encode frame: %v", err)
 	}
 	return string(raw) + "\n"
+}
+
+// serveAddrPort splits a host:port address and fails when it is malformed.
+func serveAddrPort(t *testing.T, addr string) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("SplitHostPort(%q): %v", addr, err)
+	}
+	return port
+}
+
+func TestDefaultServeAddrUsesPort9909(t *testing.T) {
+	t.Setenv("PORTAL_ADDR", "")
+	t.Setenv("PORTAL_PORT", "")
+	t.Setenv("TAILSCALE_IP", "")
+
+	addr := defaultServeAddr()
+	if got := serveAddrPort(t, addr); got != "9909" {
+		t.Fatalf("defaultServeAddr() = %q, port %q, want port 9909", addr, got)
+	}
+}
+
+func TestDefaultServeAddrEnvOverrides(t *testing.T) {
+	t.Run("PORTAL_ADDR is used verbatim", func(t *testing.T) {
+		t.Setenv("PORTAL_ADDR", "127.0.0.1:1234")
+		t.Setenv("PORTAL_PORT", "7777")
+		t.Setenv("TAILSCALE_IP", "100.64.0.9")
+
+		if got := defaultServeAddr(); got != "127.0.0.1:1234" {
+			t.Fatalf("defaultServeAddr() = %q, want %q", got, "127.0.0.1:1234")
+		}
+	})
+
+	t.Run("PORTAL_PORT replaces the default port", func(t *testing.T) {
+		t.Setenv("PORTAL_ADDR", "")
+		t.Setenv("PORTAL_PORT", "7777")
+		t.Setenv("TAILSCALE_IP", "")
+
+		addr := defaultServeAddr()
+		if got := serveAddrPort(t, addr); got != "7777" {
+			t.Fatalf("defaultServeAddr() = %q, port %q, want port 7777", addr, got)
+		}
+	})
+
+	t.Run("TAILSCALE_IP supplies the host", func(t *testing.T) {
+		t.Setenv("PORTAL_ADDR", "")
+		t.Setenv("PORTAL_PORT", "")
+		t.Setenv("TAILSCALE_IP", "100.64.0.5")
+
+		if got := defaultServeAddr(); got != "100.64.0.5:9909" {
+			t.Fatalf("defaultServeAddr() = %q, want %q", got, "100.64.0.5:9909")
+		}
+	})
 }
 
 func TestMCPServesTools(t *testing.T) {
