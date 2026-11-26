@@ -269,6 +269,35 @@ func TestServeHandlerServesCompiledPortal(t *testing.T) {
 	}
 }
 
+func TestServeHandlerStyledNotFound(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "index.html", "<!doctype html><title>portal</title>")
+	server := httptest.NewServer(serveHandler(dir))
+	defer server.Close()
+
+	response, err := http.Get(server.URL + "/missing-page.html")
+	if err != nil {
+		t.Fatalf("GET missing page: %v", err)
+	}
+	defer response.Body.Close()
+	body := new(bytes.Buffer)
+	if _, err := body.ReadFrom(response.Body); err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusNotFound)
+	}
+	if got := response.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Fatalf("Content-Type = %q, want text/html", got)
+	}
+	if !strings.Contains(body.String(), "<!doctype html>") || !strings.Contains(body.String(), "Page not found") {
+		t.Fatalf("body is not the styled 404 page: %q", body.String())
+	}
+	if strings.Contains(body.String(), "404 page not found") {
+		t.Fatalf("body still holds the plain-text 404: %q", body.String())
+	}
+}
+
 // mcpFrame builds one newline-delimited request frame.
 func mcpFrame(t *testing.T, value map[string]any) string {
 	t.Helper()
