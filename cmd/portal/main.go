@@ -1422,36 +1422,162 @@ const baseCSS = `@layer layout, components, editorial;
 // serve
 // ---------------------------------------------------------------------------
 
+// notFoundHTML is a self-contained styled page for paths the compiled portal
+// does not contain. Inline style keeps it renderable without any site asset.
+const notFoundHTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>404 · Research Portal Studio</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: #fafafa;
+    color: #09090b;
+    font-family: Arimo, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 34rem; padding: 2.5rem; text-align: center; }
+  .code {
+    font: 700 4rem/1 Tinos, "Times New Roman", serif;
+    letter-spacing: -0.05em;
+  }
+  h1 { font: 600 1.25rem/1.4 Arimo, sans-serif; margin: 1rem 0 0.5rem; }
+  p { font-size: 0.9rem; line-height: 1.6; color: #52525b; margin: 0 0 1.5rem; }
+  a {
+    display: inline-block;
+    padding: 0.6rem 1rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 2px;
+    color: #09090b;
+    text-decoration: none;
+    font-size: 0.85rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #09090b; color: #fafafa; }
+    p { color: #a1a1aa; }
+    a { border-color: #27272a; color: #fafafa; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="code">404</div>
+  <h1>Page not found</h1>
+  <p>The page you requested is not part of this portal. It may have moved or never existed.</p>
+  <a href="/">Return to the portal index</a>
+</main>
+</body>
+</html>
+`
+
+// notFoundCapture records the status the file server chose. http.FileServer
+// answers a missing path with http.NotFound; its plain-text body is dropped
+// and replaced by notFoundHTML once the handler returns.
+type notFoundCapture struct {
+	http.ResponseWriter
+	status   int
+	notFound bool
+}
+
+func (w *notFoundCapture) WriteHeader(status int) {
+	w.status = status
+	if status == http.StatusNotFound {
+		w.notFound = true
+		return
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *notFoundCapture) Write(p []byte) (int, error) {
+	if w.notFound {
+		return len(p), nil
+	}
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
 // serveHandler returns the HTTP handler mounted at the root of a compiled
-// portal. /healthz answers without touching disk.
+// portal. /healthz answers without touching disk. Missing paths get a styled
+// 404 page instead of the file server's plain-text body.
 func serveHandler(dir string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "ok\n")
 	})
-	mux.Handle("/", http.FileServer(http.Dir(dir)))
+	files := http.FileServer(http.Dir(dir))
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capture := &notFoundCapture{ResponseWriter: w}
+		files.ServeHTTP(capture, r)
+		if capture.notFound {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, notFoundHTML)
+		}
+	}))
 	return mux
 }
 
-// runServe implements `portal serve`.
+// defaultServePort is the port `portal serve` uses when nothing overrides it.
+const defaultServePort = "9909"
 
-// defaultServeAddr returns the Tailscale IPv4 address with :8080 if available,
-// falling back to ":8080".
+// defaultServeAddr returns the listen address `portal serve` uses when --addr
+// is not given. Resolution order:
+//
+//  1. PORTAL_ADDR, when set, is used verbatim.
+//  2. Otherwise the port is PORTAL_PORT, or defaultServePort.
+//  3. The host is TAILSCALE_IP, or the IPv4 of tailscale0 resolved at call time.
+//  4. With no Tailscale address, the address is just ":" + port.
 func defaultServeAddr() string {
-	if iface, err := net.InterfaceByName("tailscale0"); err == nil {
-		if addrs, err := iface.Addrs(); err == nil {
-			for _, a := range addrs {
-				if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
-					if ip4 := ipnet.IP.To4(); ip4 != nil {
-						return net.JoinHostPort(ip4.String(), "8080")
-					}
-				}
+	if addr := strings.TrimSpace(os.Getenv("PORTAL_ADDR")); addr != "" {
+		return addr
+	}
+
+	port := strings.TrimSpace(os.Getenv("PORTAL_PORT"))
+	if port == "" {
+		port = defaultServePort
+	}
+
+	host := strings.TrimSpace(os.Getenv("TAILSCALE_IP"))
+	if host == "" {
+		host = tailscaleIPv4()
+	}
+	if host == "" {
+		return net.JoinHostPort("", port)
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// tailscaleIPv4 returns the first non-loopback IPv4 on tailscale0, or "" when
+// the interface is absent or has no usable address.
+func tailscaleIPv4() string {
+	iface, err := net.InterfaceByName("tailscale0")
+	if err != nil {
+		return ""
+	}
+	addrs, err := iface.Addrs()
+	if err != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
+			if ip4 := ipnet.IP.To4(); ip4 != nil {
+				return ip4.String()
 			}
 		}
 	}
-	return ":8080"
+	return ""
 }
+
+// runServe implements `portal serve`.
 
 func runServe(args []string, stdout, stderr io.Writer) int {
 	flags := newFlagSet("serve", stderr)

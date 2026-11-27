@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -269,6 +270,35 @@ func TestServeHandlerServesCompiledPortal(t *testing.T) {
 	}
 }
 
+func TestServeHandlerStyledNotFound(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "index.html", "<!doctype html><title>portal</title>")
+	server := httptest.NewServer(serveHandler(dir))
+	defer server.Close()
+
+	response, err := http.Get(server.URL + "/missing-page.html")
+	if err != nil {
+		t.Fatalf("GET missing page: %v", err)
+	}
+	defer response.Body.Close()
+	body := new(bytes.Buffer)
+	if _, err := body.ReadFrom(response.Body); err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusNotFound)
+	}
+	if got := response.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Fatalf("Content-Type = %q, want text/html", got)
+	}
+	if !strings.Contains(body.String(), "<!doctype html>") || !strings.Contains(body.String(), "Page not found") {
+		t.Fatalf("body is not the styled 404 page: %q", body.String())
+	}
+	if strings.Contains(body.String(), "404 page not found") {
+		t.Fatalf("body still holds the plain-text 404: %q", body.String())
+	}
+}
+
 // mcpFrame builds one newline-delimited request frame.
 func mcpFrame(t *testing.T, value map[string]any) string {
 	t.Helper()
@@ -277,6 +307,60 @@ func mcpFrame(t *testing.T, value map[string]any) string {
 		t.Fatalf("encode frame: %v", err)
 	}
 	return string(raw) + "\n"
+}
+
+// serveAddrPort splits a host:port address and fails when it is malformed.
+func serveAddrPort(t *testing.T, addr string) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("SplitHostPort(%q): %v", addr, err)
+	}
+	return port
+}
+
+func TestDefaultServeAddrUsesPort9909(t *testing.T) {
+	t.Setenv("PORTAL_ADDR", "")
+	t.Setenv("PORTAL_PORT", "")
+	t.Setenv("TAILSCALE_IP", "")
+
+	addr := defaultServeAddr()
+	if got := serveAddrPort(t, addr); got != "9909" {
+		t.Fatalf("defaultServeAddr() = %q, port %q, want port 9909", addr, got)
+	}
+}
+
+func TestDefaultServeAddrEnvOverrides(t *testing.T) {
+	t.Run("PORTAL_ADDR is used verbatim", func(t *testing.T) {
+		t.Setenv("PORTAL_ADDR", "127.0.0.1:1234")
+		t.Setenv("PORTAL_PORT", "7777")
+		t.Setenv("TAILSCALE_IP", "100.64.0.9")
+
+		if got := defaultServeAddr(); got != "127.0.0.1:1234" {
+			t.Fatalf("defaultServeAddr() = %q, want %q", got, "127.0.0.1:1234")
+		}
+	})
+
+	t.Run("PORTAL_PORT replaces the default port", func(t *testing.T) {
+		t.Setenv("PORTAL_ADDR", "")
+		t.Setenv("PORTAL_PORT", "7777")
+		t.Setenv("TAILSCALE_IP", "")
+
+		addr := defaultServeAddr()
+		if got := serveAddrPort(t, addr); got != "7777" {
+			t.Fatalf("defaultServeAddr() = %q, port %q, want port 7777", addr, got)
+		}
+	})
+
+	t.Run("TAILSCALE_IP supplies the host", func(t *testing.T) {
+		t.Setenv("PORTAL_ADDR", "")
+		t.Setenv("PORTAL_PORT", "")
+		t.Setenv("TAILSCALE_IP", "100.64.0.5")
+
+		if got := defaultServeAddr(); got != "100.64.0.5:9909" {
+			t.Fatalf("defaultServeAddr() = %q, want %q", got, "100.64.0.5:9909")
+		}
+	})
 }
 
 func TestMCPServesTools(t *testing.T) {
